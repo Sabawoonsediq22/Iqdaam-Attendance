@@ -390,52 +390,56 @@ export default function NotificationsPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between rounded-lg border bg-muted/30 p-3 sm:p-4">
-        <SearchInput
-          value={searchTerm}
-          onChange={setSearchTerm}
-          placeholder="Search notifications..."
-        />
-        <Select value={filterType} onValueChange={setFilterType}>
-          <SelectTrigger className="sm:w-48">
-            <SelectValue placeholder="Filter by type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="success">Success</SelectItem>
-            <SelectItem value="error">Error</SelectItem>
-            <SelectItem value="warning">Warning</SelectItem>
-            <SelectItem value="class">Class</SelectItem>
-            <SelectItem value="student">Student</SelectItem>
-            <SelectItem value="attendance">Attendance</SelectItem>
-            <SelectItem value="fee">Fee</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={filterReadStatus}
-          onValueChange={setFilterReadStatus}
-        >
-          <SelectTrigger className="sm:w-48">
-            <SelectValue placeholder="Read status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="unread">Unread</SelectItem>
-            <SelectItem value="read">Read</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={filterDate} onValueChange={setFilterDate}>
-          <SelectTrigger className="sm:w-48">
-            <SelectValue placeholder="Date range" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Time</SelectItem>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="yesterday">Yesterday</SelectItem>
-            <SelectItem value="week">This Week</SelectItem>
-            <SelectItem value="month">This Month</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between rounded-lg border bg-muted/30 p-3 sm:p-4">
+        <div className="flex-1 sm:max-w-md">
+          <SearchInput
+            value={searchTerm}
+            onChange={setSearchTerm}
+            placeholder="Search notifications..."
+          />
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-2">
+          <Select value={filterType} onValueChange={setFilterType}>
+            <SelectTrigger className="sm:w-48">
+              <SelectValue placeholder="Filter by type" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="success">Success</SelectItem>
+              <SelectItem value="error">Error</SelectItem>
+              <SelectItem value="warning">Warning</SelectItem>
+              <SelectItem value="class">Class</SelectItem>
+              <SelectItem value="student">Student</SelectItem>
+              <SelectItem value="attendance">Attendance</SelectItem>
+              <SelectItem value="fee">Fee</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
+            value={filterReadStatus}
+            onValueChange={setFilterReadStatus}
+          >
+            <SelectTrigger className="sm:w-48">
+              <SelectValue placeholder="Read status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="unread">Unread</SelectItem>
+              <SelectItem value="read">Read</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={filterDate} onValueChange={setFilterDate}>
+            <SelectTrigger className="sm:w-48">
+              <SelectValue placeholder="Date range" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Time</SelectItem>
+              <SelectItem value="today">Today</SelectItem>
+              <SelectItem value="yesterday">Yesterday</SelectItem>
+              <SelectItem value="week">This Week</SelectItem>
+              <SelectItem value="month">This Month</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <div className="w-full flex justify-end">
