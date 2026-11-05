@@ -3,12 +3,14 @@
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { X } from "lucide-react";
+import { usePrograms } from "@/hooks/use-programs";
 
 // Types for filtering
 interface ClassFilters {
   search: string;
   hour: string;
   month: string;
+  program: string;
 }
 
 interface ActiveFilterChipsProps {
@@ -21,6 +23,8 @@ export function ActiveFilterChips({
   filters,
   onRemoveFilter,
 }: ActiveFilterChipsProps) {
+  const { data: programs = [] } = usePrograms();
+
   const activeFilters = useMemo(() => {
     const chips: Array<{ key: keyof ClassFilters; label: string; value: string }> = [];
 
@@ -47,8 +51,18 @@ export function ActiveFilterChips({
       chips.push({ key: 'month', label: 'Month', value: label });
     }
 
+    if (filters.program && filters.program !== 'all') {
+      const program = programs.find((p) => p.id === filters.program);
+      const label = filters.program === 'none'
+        ? 'Uncategorized'
+        : program
+          ? program.name
+          : 'Program';
+      chips.push({ key: 'program', label: 'Program', value: label });
+    }
+
     return chips;
-  }, [filters]);
+  }, [filters, programs]);
 
   if (activeFilters.length === 0) {
     return (

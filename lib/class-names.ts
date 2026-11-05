@@ -33,6 +33,32 @@ export const ALL_CLASS_NAMES = [
   ...SKILL_CLASS_NAMES,
 ] as const;
 
+/**
+ * Build the class-name suggestion list shown next to the free-text class
+ * name input: the built-in series first, then any extra names (typically
+ * names already used by existing classes), deduplicated case-insensitively
+ * and capped so the dropdown stays usable.
+ */
+export function buildClassNameSuggestions(
+  extra: readonly string[] = [],
+  limit = 40
+): string[] {
+  const seen = new Set<string>();
+  const suggestions: string[] = [];
+
+  for (const raw of [...ALL_CLASS_NAMES, ...extra]) {
+    const name = raw.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    suggestions.push(name);
+    if (suggestions.length >= limit) break;
+  }
+
+  return suggestions;
+}
+
 export type ClassName = (typeof ALL_CLASS_NAMES)[number];
 
 // Academic class name type

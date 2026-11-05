@@ -57,21 +57,13 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertClassSchema } from "@/lib/schema";
 import type { InsertClass } from "@/lib/schema";
-import { ACADEMIC_CLASS_NAMES, SKILL_CLASS_NAMES } from "@/lib/class-names";
+import { ClassNameField } from "@/components/class-name-field";
+import { ProgramSelectField } from "@/components/program-select-field";
+import { usePrograms, type ProgramWithCount } from "@/hooks/use-programs";
 import { parseISO, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
 import { ClassFilters } from "./filters";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,6 +92,7 @@ interface ClassFilters {
   search: string;
   hour: string;
   month: string;
+  program: string;
 }
 
 // Utility functions for filtering
@@ -278,11 +271,13 @@ function ViewStudentsModal({
 
 function ViewDetailsModal({
   cls,
+  program,
   studentClasses,
   inMenu = true,
   onAction,
 }: {
   cls: Class;
+  program?: ProgramWithCount | null;
   studentClasses: StudentClass[];
   inMenu?: boolean;
   onAction?: () => void;
@@ -351,6 +346,21 @@ function ViewDetailsModal({
                     Teacher
                   </p>
                   <p className="text-sm font-semibold">{cls.teacher}</p>
+                </div>
+              </div>
+
+              {/* Program */}
+              <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                  <BookOpen className="h-5 w-5 text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Program
+                  </p>
+                  <p className="text-sm font-semibold">
+                    {program ? program.name : "No program"}
+                  </p>
                 </div>
               </div>
 
@@ -476,6 +486,8 @@ function EditClassModal({
       startDate: cls.startDate,
       endDate: cls.endDate || undefined,
       description: cls.description || "",
+      // null renders as "No program" (legacy classes)
+      programId: cls.programId,
     },
   });
 
@@ -571,50 +583,10 @@ function EditClassModal({
             <div className="rounded-lg border bg-muted/30 p-4">
               {/* Form */}
               <div className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Class Name *</FormLabel>
-                      <FormControl>
-                        <Select
-                          onValueChange={field.onChange}
-                          defaultValue={field.value}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select a class name" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <ScrollArea className="h-[200px] w-full">
-                              <SelectGroup>
-                                <SelectLabel className="font-semibold">
-                                  Academic Series
-                                </SelectLabel>
-                                {ACADEMIC_CLASS_NAMES.map((className) => (
-                                  <SelectItem key={className} value={className}>
-                                    {className}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                              <SelectGroup>
-                                <SelectLabel className="font-semibold mt-2">
-                                  Skill Classes
-                                </SelectLabel>
-                                {SKILL_CLASS_NAMES.map((className) => (
-                                  <SelectItem key={className} value={className}>
-                                    {className}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </ScrollArea>
-                          </SelectContent>
-                        </Select>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                <ClassNameField control={form.control} />
+                {/* Editing keeps the "No program" option for legacy classes
+                    that predate the program hierarchy */}
+                <ProgramSelectField control={form.control} allowNone />
                 <FormField
                   control={form.control}
                   name="teacher"
@@ -716,6 +688,7 @@ const useClassFilters = (classes: Class[] | undefined) => {
     search: "",
     hour: "all",
     month: "all",
+    program: "all",
   });
 
   const filteredClasses = useMemo(() => {
@@ -768,6 +741,15 @@ const useClassFilters = (classes: Class[] | undefined) => {
         }
       }
 
+      // Program filter ("none" = classes without a program)
+      if (filters.program && filters.program !== "all") {
+        if (filters.program === "none") {
+          if (cls.programId !== null) return false;
+        } else if (cls.programId !== filters.program) {
+          return false;
+        }
+      }
+
       return true;
     });
   }, [classes, filters]);
@@ -778,6 +760,7 @@ const useClassFilters = (classes: Class[] | undefined) => {
 // Class Card Component
 function ClassCard({
   cls,
+  program,
   studentClasses,
   onClassChange,
   isSelected,
@@ -785,6 +768,7 @@ function ClassCard({
   students,
 }: {
   cls: Class;
+  program?: ProgramWithCount | null;
   studentClasses: StudentClass[];
   onClassChange: () => void;
   isSelected?: boolean;
@@ -815,6 +799,7 @@ function ClassCard({
     <>
       <ViewDetailsModal
         cls={cls}
+        program={program}
         studentClasses={studentClasses}
         inMenu={!isMobile}
       />
@@ -869,7 +854,12 @@ function ClassCard({
             </div>
             <div>
               <p className="text-lg font-semibold">{cls.name}</p>
-              <div className="mt-1">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {program && (
+                  <Badge variant="outline" className="text-primary">
+                    {program.name}
+                  </Badge>
+                )}
                 <Badge variant="secondary">
                   {studentCount} student{studentCount !== 1 ? "s" : ""}
                 </Badge>
@@ -1040,6 +1030,62 @@ export default function ClassesClient() {
   const { filters, setFilters, filteredClasses } = useClassFilters(classes);
   const queryClient = useQueryClient();
 
+  const {
+    data: programs = [],
+    isLoading: programsLoading,
+  } = usePrograms();
+
+  const programById = useMemo(() => {
+    const map = new Map<string, ProgramWithCount>();
+    for (const program of programs) map.set(program.id, program);
+    return map;
+  }, [programs]);
+
+  // Group the visible classes under program headings when the program
+  // filter is "All Programs"; returns null for a flat (filtered) grid.
+  const groupedClasses = useMemo(() => {
+    // Wait for the program list so categorized classes can't briefly vanish.
+    if (filters.program !== "all" || programsLoading) return null;
+
+    const buckets = new Map<string, Class[]>();
+    for (const cls of filteredClasses) {
+      const key = cls.programId ?? "none";
+      const bucket = buckets.get(key);
+      if (bucket) bucket.push(cls);
+      else buckets.set(key, [cls]);
+    }
+
+    const groups: Array<{ key: string; label: string; classes: Class[] }> = [];
+    const handled = new Set<string>();
+    for (const program of programs) {
+      const bucket = buckets.get(program.id);
+      if (bucket?.length) {
+        groups.push({ key: program.id, label: program.name, classes: bucket });
+        handled.add(program.id);
+      }
+    }
+    // Defensive: classes referencing programs the list doesn't know about
+    // (e.g. the programs request failed) must never disappear from the page.
+    for (const [key, bucket] of buckets) {
+      if (key !== "none" && !handled.has(key)) {
+        groups.push({
+          key,
+          label: programById.get(key)?.name ?? "Program",
+          classes: bucket,
+        });
+      }
+    }
+    const uncategorized = buckets.get("none");
+    if (uncategorized?.length) {
+      groups.push({
+        key: "none",
+        label: "Uncategorized",
+        classes: uncategorized,
+      });
+    }
+    return groups;
+  }, [filteredClasses, filters.program, programs, programsLoading, programById]);
+
   // Selection handlers
   const handleSelectClass = (classId: string) => {
     setSelectedClassIds(prev =>
@@ -1058,14 +1104,16 @@ export default function ClassesClient() {
   };
 
   const handleClassChange = () => {
-    // Invalidate and refetch classes and studentClasses data
+    // Invalidate and refetch classes, programs (class counts), and studentClasses
     queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/programs"] });
     queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
   };
 
   const handleClassAdded = () => {
-    // Invalidate and refetch classes and studentClasses data
+    // Invalidate and refetch classes, programs (class counts), and studentClasses
     queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/programs"] });
     queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
   };
 
@@ -1091,7 +1139,8 @@ export default function ClassesClient() {
         oldClasses ? oldClasses.filter((c) => !selectedClassIds.includes(c.id)) : []
       );
 
-      // Invalidate notifications
+      // Invalidate notifications and program class counts
+      queryClient.invalidateQueries({ queryKey: ["/api/programs"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
       queryClient.invalidateQueries({
         queryKey: ["/api/notifications/unread"],
@@ -1151,36 +1200,61 @@ export default function ClassesClient() {
         onAddClass={handleClassAdded}
       />
 
-      {/* Main content with select all button (appears when classes are selected) */}
+      {/* Main content: grouped under program headings when "All Programs",
+          otherwise a single flat grid */}
       <div className="space-y-8">
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {classesLoading ? (
-            <div className="col-span-full py-4">
-              <Loader
-                variant="skeleton"
-                shape="classes"
-                className="max-w-none"
-              />
+        {classesLoading ? (
+          <div className="py-4">
+            <Loader
+              variant="skeleton"
+              shape="classes"
+              className="max-w-none"
+            />
+          </div>
+        ) : filteredClasses.length === 0 ? (
+          <EmptyState isOffline={isOffline} />
+        ) : groupedClasses ? (
+          groupedClasses.map((group) => (
+            <div key={group.key} className="space-y-4">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-semibold">{group.label}</h2>
+                <Badge variant="secondary">
+                  {group.classes.length} class
+                  {group.classes.length !== 1 ? "es" : ""}
+                </Badge>
+              </div>
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                {group.classes.map((cls) => (
+                  <ClassCard
+                    key={cls.id}
+                    cls={cls}
+                    program={programById.get(cls.programId ?? "")}
+                    studentClasses={studentClasses}
+                    onClassChange={handleClassChange}
+                    isSelected={selectedClassIds.includes(cls.id)}
+                    onSelect={handleSelectClass}
+                    students={students}
+                  />
+                ))}
+              </div>
             </div>
-          ) : (
-            <>
-              {filteredClasses.map((cls) => (
-                <ClassCard
-                  key={cls.id}
-                  cls={cls}
-                  studentClasses={studentClasses}
-                  onClassChange={handleClassChange}
-                  isSelected={selectedClassIds.includes(cls.id)}
-                  onSelect={handleSelectClass}
-                  students={students}
-                />
-              ))}
-              {filteredClasses.length === 0 && (
-                <EmptyState isOffline={isOffline} />
-              )}
-            </>
-          )}
-        </div>
+          ))
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {filteredClasses.map((cls) => (
+              <ClassCard
+                key={cls.id}
+                cls={cls}
+                program={programById.get(cls.programId ?? "")}
+                studentClasses={studentClasses}
+                onClassChange={handleClassChange}
+                isSelected={selectedClassIds.includes(cls.id)}
+                onSelect={handleSelectClass}
+                students={students}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Bulk delete confirmation modal */}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { classes } from "@/lib/schema";
+import { classes, programs, insertClassSchema } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
@@ -56,6 +56,14 @@ export async function PATCH(
     }
 
     const body = await request.json();
+    const result = insertClassSchema.safeParse(body);
+
+    if (!result.success) {
+      return NextResponse.json(
+        { error: result.error.issues[0]?.message ?? "Invalid class data" },
+        { status: 400 }
+      );
+    }
 
     const existingClass = await db
       .select()
@@ -67,9 +75,26 @@ export async function PATCH(
       return NextResponse.json({ error: "Class not found" }, { status: 404 });
     }
 
+    // Friendly error when the selected program no longer exists (the FK
+    // would otherwise surface as a generic 500).
+    if (result.data.programId) {
+      const program = await db
+        .select({ id: programs.id })
+        .from(programs)
+        .where(eq(programs.id, result.data.programId))
+        .limit(1);
+
+      if (program.length === 0) {
+        return NextResponse.json(
+          { error: "Selected program no longer exists" },
+          { status: 400 }
+        );
+      }
+    }
+
     const updated = await db
       .update(classes)
-      .set(body)
+      .set(result.data)
       .where(eq(classes.id, id))
       .returning();
 

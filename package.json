@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "cleanup-notifications": "tsx ./scripts/cleanup-notifications.ts",
+    "seed:programs": "tsx ./scripts/seed-programs.ts",
     "test": "vitest run && tsx ./scripts/test-time.ts",
     "test:time": "tsx ./scripts/test-time.ts"
   },

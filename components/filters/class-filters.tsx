@@ -29,29 +29,22 @@ import { Input } from "@/components/ui/input";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertClassSchema } from "@/lib/schema";
-import { ACADEMIC_CLASS_NAMES, SKILL_CLASS_NAMES } from "@/lib/class-names";
 import { toast } from "sonner";
 import type { InsertClass } from "@/lib/schema";
 import { BookOpen, Plus, Loader2, Paintbrush } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
 import { ClassTimeFields } from "@/components/class-time-fields";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ClassNameField } from "@/components/class-name-field";
+import { ProgramSelectField } from "@/components/program-select-field";
+import { ProgramFilter } from "./program-filter";
 
 // Types for filtering
 interface ClassFilters {
   search: string;
   hour: string;
   month: string;
+  program: string;
 }
 
 interface ClassFiltersProps {
@@ -76,10 +69,20 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
       startDate: "",
       endDate: "",
       description: "",
+      programId: undefined,
     },
   });
 
   const onSubmit = async (data: InsertClass) => {
+    // Every new class must belong to a program — this is the whole point
+    // of the program hierarchy, so enforce it before hitting the API.
+    if (!data.programId) {
+      form.setError("programId", {
+        message: "Please select a program",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const submitData = {
@@ -104,6 +107,8 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
 
       // Invalidate the cache to refetch classes
       queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
+      // Program class counts changed
+      queryClient.invalidateQueries({ queryKey: ["/api/programs"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
       queryClient.invalidateQueries({
         queryKey: ["/api/notifications/unread"],
@@ -149,50 +154,10 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <div className="rounded-lg border bg-muted/30 p-4">
               <div className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Class Name *</FormLabel>
-                      <FormControl>
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select a class name" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <ScrollArea className="h-[200px] w-full">
-                              <SelectGroup>
-                                <SelectLabel className="font-semibold">
-                                  Academic Series
-                                </SelectLabel>
-                                {ACADEMIC_CLASS_NAMES.map((className) => (
-                                  <SelectItem key={className} value={className}>
-                                    {className}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                              <SelectGroup>
-                                <SelectLabel className="font-semibold mt-2">
-                                  Skill Classes
-                                </SelectLabel>
-                                {SKILL_CLASS_NAMES.map((className) => (
-                                  <SelectItem key={className} value={className}>
-                                    {className}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </ScrollArea>
-                          </SelectContent>
-                        </Select>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                <ClassNameField control={form.control} />
+
+                {/* New classes must belong to a program (required) */}
+                <ProgramSelectField control={form.control} />
 
                 <FormField
                   control={form.control}
@@ -309,6 +274,7 @@ export function ClassFilters({
       search: "",
       hour: "all",
       month: "all",
+      program: "all",
     });
   }, [onFiltersChange]);
 
@@ -318,6 +284,7 @@ export function ClassFilters({
         search: "",
         hour: "all",
         month: "all",
+        program: "all",
       };
       updateFilter(filterKey, defaultValues[filterKey]);
     },
@@ -335,6 +302,11 @@ export function ClassFilters({
         />
 
         <div className="flex items-center gap-2">
+          <ProgramFilter
+            value={filters.program}
+            onChange={(value) => updateFilter("program", value)}
+          />
+
           <HourFilter
             value={filters.hour}
             onChange={(value) => updateFilter("hour", value)}

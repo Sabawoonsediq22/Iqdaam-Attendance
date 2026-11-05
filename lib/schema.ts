@@ -8,31 +8,70 @@ import {
   boolean,
   unique,
   decimal,
+  index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
-import { ALL_CLASS_NAMES } from "./class-names";
 import { parseTime, timeToMinutes } from "./time";
 
-// Relationships: Many-to-many with students via studentClasses, one-to-many with attendance
-export const classes = pgTable("classes", {
-  id: varchar("id")
-    .primaryKey()
-    .default(sql`gen_random_uuid()`),
-  name: text("name").notNull(),
-  teacher: text("teacher").notNull(),
-  // Class start time — canonical `h:mm A` text format (e.g. "4:30 PM").
-  time: text("time").notNull(),
-  // Optional class end time, same text format as `time` (e.g. "6:00 PM").
-  endTime: text("end_time"),
-  startDate: date("start_date").notNull(),
-  endDate: date("end_date"),
-  description: text("description"),
-  fee: decimal("fee", { precision: 10, scale: 2 }).notNull().default("0"),
-  createdAt: timestamp("created_at")
-    .notNull()
-    .default(sql`now()`),
-});
+// Relationships: One-to-many with classes (a class belongs to at most one program)
+export const programs = pgTable(
+  "programs",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Display name, e.g. "Diploma in English Language". Uniqueness is
+    // case-insensitive and enforced by programs_name_lower_idx below.
+    name: text("name").notNull(),
+    description: text("description"),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    nameLowerIdx: uniqueIndex("programs_name_lower_idx").on(
+      sql`lower(${table.name})`
+    ),
+  })
+);
+
+// Relationships: Many-to-many with students via studentClasses, one-to-many with
+// attendance; many-to-one with programs (nullable so legacy classes stay valid
+// and deleting a program never deletes classes or attendance data).
+export const classes = pgTable(
+  "classes",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    name: text("name").notNull(),
+    teacher: text("teacher").notNull(),
+    // Class start time — canonical `h:mm A` text format (e.g. "4:30 PM").
+    time: text("time").notNull(),
+    // Optional class end time, same text format as `time` (e.g. "6:00 PM").
+    endTime: text("end_time"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date"),
+    description: text("description"),
+    fee: decimal("fee", { precision: 10, scale: 2 }).notNull().default("0"),
+    programId: varchar("program_id").references(() => programs.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    // Postgres does not auto-index FK columns; grouping/filtering by program
+    // and the ON DELETE SET NULL scan both need this.
+    programIdIdx: index("classes_program_id_idx").on(table.programId),
+  })
+);
 
 // Relationships: Many-to-many with classes via studentClasses, one-to-many with attendance
 export const students = pgTable("students", {
@@ -245,17 +284,34 @@ export const userPreferences = pgTable("user_preferences", {
     .default(sql`now()`),
 });
 
-export const insertClassSchema = createInsertSchema(classes, {
+export const insertProgramSchema = createInsertSchema(programs, {
   name: (schema) =>
-    schema.refine(
-      (val) => (ALL_CLASS_NAMES as readonly string[]).includes(val),
-      { message: "Please select a valid class name" }
-    ),
+    schema
+      .trim()
+      .min(2, "Program name must be at least 2 characters")
+      .max(100, "Program name must be 100 characters or fewer"),
+  description: (schema) =>
+    schema.trim().max(500, "Description must be 500 characters or fewer").optional().nullable(),
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertClassSchema = createInsertSchema(classes, {
+  // Class names are free text (e.g. "English Level 1", "Networking"); the
+  // academic series list is only offered as suggestions in the UI.
+  name: (schema) =>
+    schema
+      .trim()
+      .min(1, "Class name is required")
+      .max(100, "Class name must be 100 characters or fewer"),
   teacher: (schema) => schema.min(1, "Teacher is required"),
   time: (schema) => schema.min(1, "Time is required"),
   endTime: (schema) => schema.nullable().optional(),
   startDate: (schema) => schema.min(1, "Start date is required"),
   fee: (schema) => schema.min(0, "Fee must be non-negative"),
+  programId: (schema) => schema.nullable().optional(),
 })
   .omit({
     id: true,
@@ -503,6 +559,9 @@ export const insertStudentWithClassSchema = insertStudentSchema.extend({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+export type InsertProgram = z.infer<typeof insertProgramSchema>;
+export type Program = typeof programs.$inferSelect;
 
 export type InsertClass = z.infer<typeof insertClassSchema>;
 export type Class = typeof classes.$inferSelect;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { classes, users, insertClassSchema } from "@/lib/schema";
+import { classes, programs, users, insertClassSchema } from "@/lib/schema";
 import { eq, desc } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
@@ -42,9 +42,26 @@ export async function POST(request: NextRequest) {
 
     if (!result.success) {
       return NextResponse.json(
-        { error: result.error.message },
+        { error: result.error.issues[0]?.message ?? "Invalid class data" },
         { status: 400 }
       );
+    }
+
+    // Friendly error when the selected program no longer exists (the FK
+    // would otherwise surface as a generic 500).
+    if (result.data.programId) {
+      const program = await db
+        .select({ id: programs.id })
+        .from(programs)
+        .where(eq(programs.id, result.data.programId))
+        .limit(1);
+
+      if (program.length === 0) {
+        return NextResponse.json(
+          { error: "Selected program no longer exists" },
+          { status: 400 }
+        );
+      }
     }
 
     const newClass = await db.insert(classes).values(result.data).returning();

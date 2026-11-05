@@ -6,6 +6,7 @@ import {
   CheckSquare,
   FileText,
   BookOpen,
+  LibraryBig,
   Bell,
   UserCheck,
   DollarSign,
@@ -41,6 +42,12 @@ const menuItems = [
     title: "Classes",
     url: "/classes",
     icon: BookOpen,
+    roles: ["admin"],
+  },
+  {
+    title: "Programs",
+    url: "/programs",
+    icon: LibraryBig,
     roles: ["admin"],
   },
   {
