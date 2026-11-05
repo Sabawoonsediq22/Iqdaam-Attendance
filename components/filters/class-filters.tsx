@@ -326,8 +326,6 @@ export function ClassFilters({
             <span className="hidden sm:block">Clear All</span>
           </Button>
         </div>
-
-        <div className="flex-1" />
       </div>
 
       {/* Active Filter Chips */}

@@ -128,7 +128,7 @@ export default function StudentsPage() {
           <AddStudentModal
             onSuccess={handleStudentAdded}
             trigger={
-              <Button className="w-full ">
+              <Button className="w-full">
                 <Plus className="sm:mr-2" />
                 <p>Add Student</p>
               </Button>

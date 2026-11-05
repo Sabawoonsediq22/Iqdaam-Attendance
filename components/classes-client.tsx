@@ -1165,7 +1165,7 @@ export default function ClassesClient() {
       <PageHeader
         description="Create and manage your classes, schedules, and rosters"
         actions={
-          <Button variant="default" onClick={() => setAddClassOpen(true)}>
+          <Button variant="default" className="w-full" onClick={() => setAddClassOpen(true)}>
             <Plus />
             Add Class
           </Button>

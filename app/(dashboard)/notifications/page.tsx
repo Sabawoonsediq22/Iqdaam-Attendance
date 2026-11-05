@@ -13,7 +13,6 @@ import {
   Users,
   UserCheck,
   CheckCheck,
-  MoreVertical,
   AlertTriangle,
   Info,
   Check,
@@ -27,12 +26,6 @@ import { PageHeader } from "@/components/page-header";
 import { StatsCard } from "@/components/stats-card";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/filters/search-input";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -570,25 +563,19 @@ export default function NotificationsPage() {
                           </Badge>
                         )}
                         {!notification.isRead && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon">
-                                <MoreVertical />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" side="bottom">
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  handleMarkAsRead(notification.id)
-                                }
-                                className="cursor-pointer"
-                                disabled={markAsReadMutation.isPending}
-                              >
-                                <Check className="mr-2" />
-                                Mark as Read
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleMarkAsRead(notification.id)}
+                            disabled={markAsReadMutation.isPending}
+                            aria-label="Mark as read"
+                          >
+                            {markAsReadMutation.isPending ? (
+                              <Loader2 className="animate-spin" />
+                            ) : (
+                              <Check className="h-4 w-4" />
+                            )}
+                          </Button>
                         )}
                       </div>
                     </div>
