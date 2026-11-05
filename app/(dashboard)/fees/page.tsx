@@ -109,6 +109,15 @@ export default function FeesPage() {
     }
   };
 
+  const matchesSelectedMonth = (date: Date | null) => {
+    if (selectedMonth === "all") return true;
+    if (!date) return false;
+    if (selectedMonth === "this-month") {
+      return date.getMonth() === new Date().getMonth();
+    }
+    return date.getMonth() + 1 === parseInt(selectedMonth);
+  };
+
   const filteredFees = fees.filter((fee) => {
     const matchesSearch =
       fee.studentName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -117,11 +126,7 @@ export default function FeesPage() {
       fee.teacherName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (fee.studentId?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false);
 
-    const matchesMonth =
-      selectedMonth === "all" ||
-      (selectedMonth === "this-month"
-        ? fee.createdAt.getMonth() + 1 === new Date().getMonth() + 1
-        : fee.createdAt.getMonth() + 1 === parseInt(selectedMonth));
+    const matchesMonth = matchesSelectedMonth(fee.createdAt);
 
     const matchesStatus =
       selectedStatus === "all" ||
@@ -132,37 +137,31 @@ export default function FeesPage() {
     return matchesSearch && matchesMonth && matchesStatus;
   });
 
-  const currentMonth = new Date().getMonth() + 1;
-  const currentYear = new Date().getFullYear();
   const currentMonthName = new Date().toLocaleString("default", {
     month: "long",
   });
 
+  const monthLabel =
+    selectedMonth === "all"
+      ? "All Months"
+      : selectedMonth === "this-month"
+        ? currentMonthName
+        : new Date(2000, parseInt(selectedMonth) - 1).toLocaleString(
+            "default",
+            { month: "long" }
+          );
+
   const totalPaid = fees
-    .filter((fee) => {
-      const inCurrentMonth =
-        fee.createdAt.getMonth() + 1 === currentMonth &&
-        fee.createdAt.getFullYear() === currentYear;
-      return inCurrentMonth;
-    })
+    .filter((fee) => matchesSelectedMonth(fee.createdAt))
     .reduce((sum, fee) => sum + parseFloat(fee.feePaid || "0"), 0);
   const totalUnpaid = fees
-    .filter((fee) => {
-      const inCurrentMonth =
-        fee.createdAt.getMonth() + 1 === currentMonth &&
-        fee.createdAt.getFullYear() === currentYear;
-      return inCurrentMonth;
-    })
+    .filter((fee) => matchesSelectedMonth(fee.createdAt))
     .reduce((sum, fee) => sum + parseFloat(fee.feeUnpaid || "0"), 0);
-  const paidStudentsCount = fees.filter((fee) => {
-    const paid = parseFloat(fee.feePaid || "0") > 0;
-    const date = fee.paymentDate;
-    const inCurrentMonth =
-      date &&
-      date.getMonth() + 1 === currentMonth &&
-      date.getFullYear() === currentYear;
-    return paid && inCurrentMonth;
-  }).length;
+  const paidStudentsCount = fees.filter(
+    (fee) =>
+      parseFloat(fee.feePaid || "0") > 0 &&
+      matchesSelectedMonth(fee.paymentDate)
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -178,28 +177,7 @@ export default function FeesPage() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <StatsCard
-              title={`Students Paid (${currentMonthName})`}
-              value={paidStudentsCount}
-              icon={Users}
-              tone="info"
-            />
-            <StatsCard
-              title={`Total Paid (${currentMonthName})`}
-              value={`${totalPaid.toFixed(2)} ؋`}
-              icon={Coins}
-              tone="success"
-            />
-            <StatsCard
-              title={`Total Unpaid (${currentMonthName})`}
-              value={`${totalUnpaid.toFixed(2)} ؋`}
-              icon={Coins}
-              tone="warning"
-            />
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between rounded-lg border bg-muted/30 p-3 sm:p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between rounded-lg border bg-muted/30 p-3 sm:p-4">
             <SearchInput
               value={searchTerm}
               onChange={setSearchTerm}
@@ -225,6 +203,27 @@ export default function FeesPage() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <StatsCard
+              title={`Students Paid (${monthLabel})`}
+              value={paidStudentsCount}
+              icon={Users}
+              tone="info"
+            />
+            <StatsCard
+              title={`Total Paid (${monthLabel})`}
+              value={`${totalPaid.toFixed(2)} ؋`}
+              icon={Coins}
+              tone="success"
+            />
+            <StatsCard
+              title={`Total Unpaid (${monthLabel})`}
+              value={`${totalUnpaid.toFixed(2)} ؋`}
+              icon={Coins}
+              tone="warning"
+            />
           </div>
 
           <div className="text-end mr-2">
@@ -296,19 +295,23 @@ export default function FeesPage() {
             ))}
 
             {filteredFees.length === 0 && searchTerm && (
-              <EmptyState
-                icon={Search}
-                title="No fees found"
-                description="Try adjusting your search terms."
-              />
+              <div className="col-span-full">
+                <EmptyState
+                  icon={Search}
+                  title="No fees found"
+                  description="Try adjusting your search terms."
+                />
+              </div>
             )}
 
             {filteredFees.length === 0 && !searchTerm && (
-              <EmptyState
-                icon={Coins}
-                title="No fee records found"
-                description="Try adjusting your filters, or add fee records to get started."
-              />
+              <div className="col-span-full">
+                <EmptyState
+                  icon={Coins}
+                  title="No fee records found"
+                  description="Try adjusting your filters, or add fee records to get started."
+                />
+              </div>
             )}
           </div>
 
