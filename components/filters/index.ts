@@ -1,1 +1,1 @@
-export { ClassFilters } from './class-filters';
+export { ClassFilters, AddClassFormContent } from './class-filters';

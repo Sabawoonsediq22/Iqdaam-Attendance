@@ -14,7 +14,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Form,
@@ -31,7 +30,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { insertClassSchema } from "@/lib/schema";
 import { toast } from "sonner";
 import type { InsertClass } from "@/lib/schema";
-import { BookOpen, Plus, Loader2, Paintbrush } from "lucide-react";
+import { BookOpen, Loader2, Paintbrush } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
 import { ClassTimeFields } from "@/components/class-time-fields";
@@ -51,11 +50,17 @@ interface ClassFiltersProps {
   filters: ClassFilters;
   onFiltersChange: (filters: ClassFilters) => void;
   classes: Class[] | undefined;
-  onAddClass: () => void;
 }
 
-function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
-  const [open, setOpen] = useState(false);
+export function AddClassFormContent({
+  onSuccess,
+  open,
+  onOpenChange,
+}: {
+  onSuccess: () => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const queryClient = useQueryClient();
 
@@ -117,7 +122,7 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
       toast.success("Class created successfully");
 
       form.reset();
-      setOpen(false);
+      onOpenChange(false);
       onSuccess();
     } catch (error) {
       toast.error(humanizeError(error));
@@ -127,13 +132,7 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="default" className="sm:w-40 w-full">
-          <Plus />
-          Add Class
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -234,7 +233,7 @@ function AddClassFormContent({ onSuccess }: { onSuccess: () => void }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setOpen(false)}
+                onClick={() => onOpenChange(false)}
                 disabled={isSubmitting}
                 className="w-full sm:w-auto"
               >
@@ -260,7 +259,6 @@ export function ClassFilters({
   filters,
   onFiltersChange,
   classes,
-  onAddClass,
 }: ClassFiltersProps) {
   const updateFilter = useCallback(
     (key: keyof ClassFilters, value: string) => {
@@ -330,8 +328,6 @@ export function ClassFilters({
         </div>
 
         <div className="flex-1" />
-
-        <AddClassFormContent onSuccess={onAddClass} />
       </div>
 
       {/* Active Filter Chips */}

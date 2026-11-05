@@ -18,6 +18,7 @@ import {
   Loader2,
   CheckCircle,
   User,
+  Plus,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Class, Student, StudentClass } from "@/lib/schema";
@@ -65,7 +66,7 @@ import { ClassNameField } from "@/components/class-name-field";
 import { ProgramSelectField } from "@/components/program-select-field";
 import { usePrograms, type ProgramWithCount } from "@/hooks/use-programs";
 import { parseISO, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
-import { ClassFilters } from "./filters";
+import { ClassFilters, AddClassFormContent } from "./filters";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
 import { ClassTimeFields } from "@/components/class-time-fields";
@@ -999,6 +1000,7 @@ export default function ClassesClient() {
   const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [addClassOpen, setAddClassOpen] = useState(false);
 
   const { data: classes = [], isLoading: classesLoading } = useQuery<Class[]>({
     queryKey: ["/api/classes"],
@@ -1160,7 +1162,20 @@ export default function ClassesClient() {
   return (
     <div className="space-y-6">
       <OfflineIndicator />
-      <PageHeader description="Create and manage your classes, schedules, and rosters" />
+      <PageHeader
+        description="Create and manage your classes, schedules, and rosters"
+        actions={
+          <Button variant="default" onClick={() => setAddClassOpen(true)}>
+            <Plus />
+            Add Class
+          </Button>
+        }
+      />
+      <AddClassFormContent
+        open={addClassOpen}
+        onOpenChange={setAddClassOpen}
+        onSuccess={handleClassAdded}
+      />
       {/* Bulk delete control bar */}
       {selectedClassIds.length > 0 && (
         <div className="sticky top-0 z-30 rounded-lg border bg-background/95 backdrop-blur">
@@ -1197,7 +1212,6 @@ export default function ClassesClient() {
         filters={filters}
         onFiltersChange={setFilters}
         classes={classes}
-        onAddClass={handleClassAdded}
       />
 
       {/* Main content: grouped under program headings when "All Programs",
