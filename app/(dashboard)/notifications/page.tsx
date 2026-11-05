@@ -58,6 +58,7 @@ export default function NotificationsPage() {
   const [rejectingNotifications, setRejectingNotifications] = useState<
     Set<string>
   >(new Set());
+  const [markingAsRead, setMarkingAsRead] = useState<Set<string>>(new Set());
 
   const queryClient = useQueryClient();
 
@@ -80,6 +81,9 @@ export default function NotificationsPage() {
       if (!res.ok) throw new Error("Failed to mark as read");
       return res.json();
     },
+    onMutate: (id) => {
+      setMarkingAsRead((prev) => new Set(prev).add(id));
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
       queryClient.invalidateQueries({
@@ -88,6 +92,13 @@ export default function NotificationsPage() {
     },
     onError: (error) => {
       toast.error(error.message || "Failed to mark notification as read");
+    },
+    onSettled: (data, error, id) => {
+      setMarkingAsRead((prev) => {
+        const newSet = new Set(prev);
+        newSet.delete(id);
+        return newSet;
+      });
     },
   });
 
@@ -567,10 +578,10 @@ export default function NotificationsPage() {
                             variant="ghost"
                             size="icon"
                             onClick={() => handleMarkAsRead(notification.id)}
-                            disabled={markAsReadMutation.isPending}
+                            disabled={markingAsRead.has(notification.id)}
                             aria-label="Mark as read"
                           >
-                            {markAsReadMutation.isPending ? (
+                            {markingAsRead.has(notification.id) ? (
                               <Loader2 className="animate-spin" />
                             ) : (
                               <Check className="h-4 w-4" />
