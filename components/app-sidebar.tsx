@@ -7,6 +7,7 @@ import {
   FileText,
   BookOpen,
   LibraryBig,
+  GraduationCap,
   Bell,
   UserCheck,
   DollarSign,
@@ -48,6 +49,12 @@ const menuItems = [
     title: "Programs",
     url: "/programs",
     icon: LibraryBig,
+    roles: ["admin"],
+  },
+  {
+    title: "Teachers",
+    url: "/teachers",
+    icon: GraduationCap,
     roles: ["admin"],
   },
   {

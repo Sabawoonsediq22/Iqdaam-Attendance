@@ -120,6 +120,20 @@
       "when": 1793876257143,
       "tag": "0016_flat_iron_lad",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1793958966901,
+      "tag": "0017_long_dorian_gray",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1793981209051,
+      "tag": "0018_great_champions",
+      "breakpoints": true
     }
   ]
 }

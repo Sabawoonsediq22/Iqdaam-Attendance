@@ -36,6 +36,7 @@ import { humanizeError } from "@/lib/humanizeError";
 import { ClassTimeFields } from "@/components/class-time-fields";
 import { ClassNameField } from "@/components/class-name-field";
 import { ProgramSelectField } from "@/components/program-select-field";
+import { TeacherSelectField } from "@/components/teacher-select-field";
 import { ProgramFilter } from "./program-filter";
 
 // Types for filtering
@@ -68,7 +69,9 @@ export function AddClassFormContent({
     resolver: zodResolver(insertClassSchema),
     defaultValues: {
       name: "",
-      teacher: "",
+      // Picked from the teacher roster; the display name is derived
+      // server-side from this record.
+      teacherId: "",
       time: "",
       endTime: "",
       startDate: "",
@@ -158,19 +161,9 @@ export function AddClassFormContent({
                 {/* New classes must belong to a program (required) */}
                 <ProgramSelectField control={form.control} />
 
-                <FormField
-                  control={form.control}
-                  name="teacher"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Teacher *</FormLabel>
-                      <FormControl>
-                        <Input placeholder="Enter teacher name" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                {/* Teachers are picked from registered records instead of
+                    free-typed, so names stay consistent across classes */}
+                <TeacherSelectField control={form.control} />
 
                 {/* Start Time / End Time + duration */}
                 <ClassTimeFields />

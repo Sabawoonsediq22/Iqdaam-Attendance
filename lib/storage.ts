@@ -34,7 +34,9 @@ function getDb() {
 export interface IStorage {
   getClass(id: string): Promise<Class | undefined>;
   getAllClasses(): Promise<Class[]>;
-  createClass(cls: InsertClass): Promise<Class>;
+  // The storage layer writes rows directly, so the NOT NULL display name must
+  // be present (the API derives `teacher` from the selected teacher record).
+  createClass(cls: InsertClass & { teacher: string }): Promise<Class>;
   updateClass(
     id: string,
     cls: Partial<InsertClass>
@@ -94,7 +96,7 @@ export class DrizzleStorage implements IStorage {
     return await getDb().select().from(classes);
   }
 
-  async createClass(cls: InsertClass): Promise<Class> {
+  async createClass(cls: InsertClass & { teacher: string }): Promise<Class> {
     const result = await getDb().insert(classes).values(cls).returning();
     return result[0];
   }

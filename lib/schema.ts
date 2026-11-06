@@ -9,10 +9,12 @@ import {
   unique,
   decimal,
   index,
+  integer,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isIsoDate, todayIsoDate } from "./dates";
 import { parseTime, timeToMinutes } from "./time";
 
 // Relationships: One-to-many with classes (a class belongs to at most one program)
@@ -40,9 +42,55 @@ export const programs = pgTable(
   })
 );
 
+// Relationships: One-to-many with classes (a class belongs to at most one
+// teacher). Teachers are proper records — the class forms select from this
+// table instead of free-typing a name — so duplicate/inconsistent names
+// cannot creep in. Deletion is guarded at the API level while classes are
+// still assigned (deactivate instead); the FK falls back to SET NULL.
+export const teachers = pgTable(
+  "teachers",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Display name, e.g. "John Smith". Uniqueness is case-insensitive and
+    // enforced by teachers_name_lower_idx below.
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    // Employment details, all optional. Stored as plain calendar dates
+    // (`YYYY-MM-DD`) so they round-trip exactly as picked in the form.
+    joiningDate: date("joining_date"),
+    // Whole years of teaching experience (0–100); NULL when not recorded.
+    experience: integer("experience"),
+    contractExpiryDate: date("contract_expiry_date"),
+    specialization: text("specialization"),
+    notes: text("notes"),
+    // Inactive teachers are hidden from new class assignments but keep their
+    // existing classes and history.
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    nameLowerIdx: uniqueIndex("teachers_name_lower_idx").on(
+      sql`lower(${table.name})`
+    ),
+    // NULLs are distinct in Postgres, so teachers without an email are fine.
+    emailLowerIdx: uniqueIndex("teachers_email_lower_idx").on(
+      sql`lower(${table.email})`
+    ),
+  })
+);
+
 // Relationships: Many-to-many with students via studentClasses, one-to-many with
 // attendance; many-to-one with programs (nullable so legacy classes stay valid
-// and deleting a program never deletes classes or attendance data).
+// and deleting a program never deletes classes or attendance data);
+// many-to-one with teachers (nullable so legacy classes stay valid).
 export const classes = pgTable(
   "classes",
   {
@@ -50,7 +98,14 @@ export const classes = pgTable(
       .primaryKey()
       .default(sql`gen_random_uuid()`),
     name: text("name").notNull(),
+    // Display snapshot of the linked teacher's name. Kept in sync with
+    // teachers.name on every class create/update (and when a teacher is
+    // renamed) so every existing read path — cards, search, fees, reports —
+    // keeps working without joins. teacherId is the source of truth.
     teacher: text("teacher").notNull(),
+    teacherId: varchar("teacher_id").references(() => teachers.id, {
+      onDelete: "set null",
+    }),
     // Class start time — canonical `h:mm A` text format (e.g. "4:30 PM").
     time: text("time").notNull(),
     // Optional class end time, same text format as `time` (e.g. "6:00 PM").
@@ -70,6 +125,7 @@ export const classes = pgTable(
     // Postgres does not auto-index FK columns; grouping/filtering by program
     // and the ON DELETE SET NULL scan both need this.
     programIdIdx: index("classes_program_id_idx").on(table.programId),
+    teacherIdIdx: index("classes_teacher_id_idx").on(table.teacherId),
   })
 );
 
@@ -298,6 +354,96 @@ export const insertProgramSchema = createInsertSchema(programs, {
   updatedAt: true,
 });
 
+export const insertTeacherSchema = createInsertSchema(teachers, {
+  name: (schema) =>
+    schema
+      .trim()
+      .min(2, "Teacher name must be at least 2 characters")
+      .max(100, "Teacher name must be 100 characters or fewer"),
+  // Empty input is allowed here and normalized to NULL by the API so the
+  // case-insensitive unique email index only guards real addresses.
+  email: (schema) =>
+    schema
+      .trim()
+      .max(255, "Email must be 255 characters or fewer")
+      .refine(
+        (value) => value === "" || z.string().email().safeParse(value).success,
+        { message: "Enter a valid email address" }
+      ),
+  phone: (schema) =>
+    schema.trim().max(30, "Phone number must be 30 characters or fewer"),
+  specialization: (schema) =>
+    schema.trim().max(100, "Specialization must be 100 characters or fewer"),
+  notes: (schema) =>
+    schema.trim().max(500, "Notes must be 500 characters or fewer"),
+  // Nullable date columns arrive as plain `YYYY-MM-DD` strings (or null when
+  // left empty); the API normalizes "" to null before parsing.
+  joiningDate: (schema) =>
+    schema
+      .refine((value) => !value || isIsoDate(value), "Enter a valid date")
+      .refine(
+        (value) => !value || value <= todayIsoDate(),
+        "Joining date cannot be in the future"
+      ),
+  experience: (schema) =>
+    schema
+      .refine(
+        (value) => value === null || Number.isInteger(value),
+        "Experience must be a whole number of years"
+      )
+      .refine(
+        (value) => value === null || (value >= 0 && value <= 100),
+        "Experience must be between 0 and 100 years"
+      ),
+  contractExpiryDate: (schema) =>
+    schema.refine(
+      (value) => !value || isIsoDate(value),
+      "Enter a valid date"
+    ),
+}).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+/**
+ * Cross-field check for the employment dates: the contract must not expire
+ * before the teacher joined. Kept out of `insertTeacherSchema` so the schema
+ * stays a plain ZodObject (the PATCH route calls `.partial()` on it); the API
+ * routes and the teachers form both call this helper and surface the message
+ * as a field-level error on `contractExpiryDate`.
+ *
+ * Returns an error message, or `null` when the values are consistent.
+ */
+export function teacherContractIssue(
+  joiningDate: string | null | undefined,
+  contractExpiryDate: string | null | undefined
+): string | null {
+  if (!joiningDate || !contractExpiryDate) return null;
+  if (contractExpiryDate < joiningDate) {
+    return "Contract expiry date cannot be before the joining date";
+  }
+  return null;
+}
+
+/**
+ * Normalizes the raw request body before schema validation: `""` from the
+ * form becomes NULL for the nullable date columns, and a numeric experience
+ * string ("5") becomes a real number so the integer validation applies.
+ */
+export function normalizeTeacherBody(body: Record<string, unknown>) {
+  const data = { ...body };
+  for (const key of ["joiningDate", "contractExpiryDate"] as const) {
+    if (data[key] === "") data[key] = null;
+  }
+  if (data.experience === "") data.experience = null;
+  else if (typeof data.experience === "string" && data.experience.trim()) {
+    const parsed = Number(data.experience);
+    if (Number.isFinite(parsed)) data.experience = parsed;
+  }
+  return data;
+}
+
 export const insertClassSchema = createInsertSchema(classes, {
   // Class names are free text (e.g. "English Level 1", "Networking"); the
   // academic series list is only offered as suggestions in the UI.
@@ -306,7 +452,11 @@ export const insertClassSchema = createInsertSchema(classes, {
       .trim()
       .min(1, "Class name is required")
       .max(100, "Class name must be 100 characters or fewer"),
-  teacher: (schema) => schema.min(1, "Teacher is required"),
+  // The class form picks a teacher record; the display name (`teacher`) is
+  // derived server-side from that record, so it is optional here.
+  teacher: (schema) => schema.optional(),
+  teacherId: (schema) =>
+    schema.min(1, "Teacher is required").uuid("Invalid teacher ID"),
   time: (schema) => schema.min(1, "Time is required"),
   endTime: (schema) => schema.nullable().optional(),
   startDate: (schema) => schema.min(1, "Start date is required"),
@@ -317,6 +467,17 @@ export const insertClassSchema = createInsertSchema(classes, {
     id: true,
   })
   .superRefine((data, ctx) => {
+    // A class must be linked to a registered teacher record. `teacherId` is a
+    // nullable column, so `.nullable()` in the insert schema would otherwise
+    // let null/undefined slip through.
+    if (!data.teacherId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["teacherId"],
+        message: "Teacher is required",
+      });
+    }
+
     // Times are plain `h:mm A` text — validate the format and make sure the
     // end time is actually later than the start time (server- and client-side).
     const start = parseTime(data.time);
@@ -562,6 +723,9 @@ export type User = typeof users.$inferSelect;
 
 export type InsertProgram = z.infer<typeof insertProgramSchema>;
 export type Program = typeof programs.$inferSelect;
+
+export type InsertTeacher = z.infer<typeof insertTeacherSchema>;
+export type Teacher = typeof teachers.$inferSelect;
 
 export type InsertClass = z.infer<typeof insertClassSchema>;
 export type Class = typeof classes.$inferSelect;

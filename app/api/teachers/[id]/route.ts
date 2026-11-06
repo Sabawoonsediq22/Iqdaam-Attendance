@@ -1,0 +1,219 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import {
+  classes,
+  insertTeacherSchema,
+  normalizeTeacherBody,
+  teacherContractIssue,
+  teachers,
+} from "@/lib/schema";
+import { count, eq, sql } from "drizzle-orm";
+import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { isUniqueViolation } from "@/lib/pg-errors";
+
+/** Empty optional text columns are stored as NULL (keeps the email index sane). */
+const emptyToNull = (value: string | null | undefined) =>
+  value && value.trim() ? value.trim() : null;
+
+/**
+ * PATCH /api/teachers/:id
+ * Partially updates a teacher (admin only). When the name changes, the
+ * denormalized `classes.teacher` display snapshot is kept in sync so every
+ * class card, search result and fee record shows the new name at once.
+ */
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { params } = context;
+  const { id } = await params;
+
+  try {
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const existing = await db
+      .select()
+      .from(teachers)
+      .where(eq(teachers.id, id))
+      .limit(1);
+
+    if (existing.length === 0) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 });
+    }
+
+    const body = await request.json();
+    const result = insertTeacherSchema
+      .partial()
+      .safeParse(normalizeTeacherBody(body));
+
+    if (!result.success) {
+      return NextResponse.json(
+        { error: result.error.issues[0]?.message ?? "Invalid teacher data" },
+        { status: 400 }
+      );
+    }
+
+    const data: Partial<typeof result.data> = { ...result.data };
+    if ("email" in data) data.email = emptyToNull(data.email);
+    if ("phone" in data) data.phone = emptyToNull(data.phone);
+    if ("specialization" in data)
+      data.specialization = emptyToNull(data.specialization);
+    if ("notes" in data) data.notes = emptyToNull(data.notes);
+    if ("joiningDate" in data)
+      data.joiningDate = emptyToNull(data.joiningDate);
+    if ("contractExpiryDate" in data)
+      data.contractExpiryDate = emptyToNull(data.contractExpiryDate);
+
+    // Cross-field rule over the merged result: only some fields may be sent.
+    const contractIssue = teacherContractIssue(
+      "joiningDate" in data ? data.joiningDate : existing[0].joiningDate,
+      "contractExpiryDate" in data
+        ? data.contractExpiryDate
+        : existing[0].contractExpiryDate
+    );
+    if (contractIssue) {
+      return NextResponse.json({ error: contractIssue }, { status: 400 });
+    }
+
+    // Friendly duplicate check (excluding this teacher).
+    if (data.name !== undefined) {
+      const nameDupe = await db
+        .select({ id: teachers.id })
+        .from(teachers)
+        .where(
+          sql`lower(${teachers.name}) = lower(${data.name}) AND ${teachers.id} <> ${id}`
+        )
+        .limit(1);
+
+      if (nameDupe.length > 0) {
+        return NextResponse.json(
+          { error: `A teacher named "${data.name}" already exists` },
+          { status: 409 }
+        );
+      }
+    }
+
+    const updated = await db
+      .update(teachers)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(teachers.id, id))
+      .returning();
+
+    // Keep the class display snapshot aligned with the new name.
+    if (data.name !== undefined && data.name !== existing[0].name) {
+      try {
+        await db
+          .update(classes)
+          .set({ teacher: updated[0].name })
+          .where(eq(classes.teacherId, id));
+      } catch (error) {
+        console.error("Failed to sync class teacher names:", error);
+      }
+    }
+
+    // Create notification
+    try {
+      await createNotification({
+        ...notificationTemplates.teacherUpdated(
+          updated[0].name,
+          session.user.name
+        ),
+        entityId: id,
+      });
+    } catch (error) {
+      console.error("Failed to create notification for teacher update:", error);
+    }
+
+    return NextResponse.json(updated[0]);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return NextResponse.json(
+        { error: "A teacher with this name already exists" },
+        { status: 409 }
+      );
+    }
+    console.error("Update teacher error:", error);
+    return NextResponse.json(
+      { error: "Failed to update teacher" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/teachers/:id
+ * Deletes a teacher (admin only). Teachers who still teach classes cannot be
+ * deleted — the admin must deactivate them or reassign the classes first,
+ * which keeps class history intact.
+ */
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { params } = context;
+  const { id } = await params;
+
+  try {
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const existing = await db
+      .select()
+      .from(teachers)
+      .where(eq(teachers.id, id))
+      .limit(1);
+
+    if (existing.length === 0) {
+      return NextResponse.json({ error: "Teacher not found" }, { status: 404 });
+    }
+
+    const assigned = await db
+      .select({ total: count(classes.id) })
+      .from(classes)
+      .where(eq(classes.teacherId, id));
+
+    const classCount = assigned[0]?.total ?? 0;
+
+    if (classCount > 0) {
+      return NextResponse.json(
+        {
+          error: `"${existing[0].name}" is assigned to ${classCount} class${
+            classCount === 1 ? "" : "es"
+          }. Reassign those classes or deactivate the teacher instead.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    await db.delete(teachers).where(eq(teachers.id, id));
+
+    // Create notification
+    try {
+      await createNotification({
+        ...notificationTemplates.teacherDeleted(
+          existing[0].name,
+          session.user.name
+        ),
+        entityId: id,
+      });
+    } catch (error) {
+      console.error("Failed to create notification for teacher deletion:", error);
+    }
+
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    console.error("Delete teacher error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete teacher" },
+      { status: 500 }
+    );
+  }
+}

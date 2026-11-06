@@ -16,7 +16,7 @@ export interface NotificationData {
     | "student"
     | "attendance"
     | "fee";
-  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program";
+  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program" | "teacher";
   entityId?: string;
   actorName?: string;
   action?: string;
@@ -151,6 +151,33 @@ export const notificationTemplates = {
     message: `**${actorName}** deleted the program "${programName}".`,
     type: "warning" as const,
     entityType: "program" as const,
+    actorName,
+    action: "deleted",
+  }),
+
+  teacherAdded: (teacherName: string, actorName: string) => ({
+    title: "Teacher Added",
+    message: `**${actorName}** registered the teacher "${teacherName}".`,
+    type: "success" as const,
+    entityType: "teacher" as const,
+    actorName,
+    action: "created",
+  }),
+
+  teacherUpdated: (teacherName: string, actorName: string) => ({
+    title: "Teacher Updated",
+    message: `**${actorName}** updated the teacher "${teacherName}".`,
+    type: "info" as const,
+    entityType: "teacher" as const,
+    actorName,
+    action: "updated",
+  }),
+
+  teacherDeleted: (teacherName: string, actorName: string) => ({
+    title: "Teacher Deleted",
+    message: `**${actorName}** deleted the teacher "${teacherName}".`,
+    type: "warning" as const,
+    entityType: "teacher" as const,
     actorName,
     action: "deleted",
   }),

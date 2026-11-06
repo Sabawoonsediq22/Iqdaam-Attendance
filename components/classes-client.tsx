@@ -64,6 +64,7 @@ import { insertClassSchema } from "@/lib/schema";
 import type { InsertClass } from "@/lib/schema";
 import { ClassNameField } from "@/components/class-name-field";
 import { ProgramSelectField } from "@/components/program-select-field";
+import { TeacherSelectField } from "@/components/teacher-select-field";
 import { usePrograms, type ProgramWithCount } from "@/hooks/use-programs";
 import { parseISO, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
 import { ClassFilters, AddClassFormContent } from "./filters";
@@ -481,7 +482,9 @@ function EditClassModal({
     resolver: zodResolver(insertClassSchema),
     defaultValues: {
       name: cls.name,
-      teacher: cls.teacher,
+      // Picked from the teacher roster; classes created before teacher
+      // records existed start unlinked and carry a legacy free-text name.
+      teacherId: cls.teacherId ?? "",
       time: cls.time,
       endTime: cls.endTime ?? "",
       startDate: cls.startDate,
@@ -514,10 +517,12 @@ function EditClassModal({
         throw new Error(error.error || "Failed to update class");
       }
 
-      // Optimistically update the cache
+      // Use the server's canonical row (the teacher display name is derived
+      // from the selected record) for the optimistic cache update.
+      const updatedClass: Class = await response.json();
       queryClient.setQueryData<Class[]>(["/api/classes"], (oldClasses) =>
         oldClasses
-          ? oldClasses.map((c) => (c.id === cls.id ? { ...c, ...payload } : c))
+          ? oldClasses.map((c) => (c.id === cls.id ? updatedClass : c))
           : []
       );
 
@@ -588,18 +593,12 @@ function EditClassModal({
                 {/* Editing keeps the "No program" option for legacy classes
                     that predate the program hierarchy */}
                 <ProgramSelectField control={form.control} allowNone />
-                <FormField
+                {/* Teachers are picked from registered records instead of
+                    free-typed; legacy classes keep their old name as a hint
+                    until they are linked to a record */}
+                <TeacherSelectField
                   control={form.control}
-                  name="teacher"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Teacher *</FormLabel>
-                      <FormControl>
-                        <Input placeholder="Enter teacher name" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
+                  legacyName={cls.teacherId ? undefined : cls.teacher}
                 />
                 {/* Start Time / End Time + duration */}
                 <ClassTimeFields />

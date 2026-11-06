@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { classes, programs, users, insertClassSchema } from "@/lib/schema";
+import { classes, programs, teachers, users, insertClassSchema } from "@/lib/schema";
 import { eq, desc } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
@@ -64,7 +64,34 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const newClass = await db.insert(classes).values(result.data).returning();
+    // The class must reference a registered teacher record; the free-text
+    // display name is always derived from that record so class cards, search
+    // and fee reports can never drift from the teacher roster.
+    const teacherId = result.data.teacherId;
+    if (!teacherId) {
+      return NextResponse.json(
+        { error: "Teacher is required" },
+        { status: 400 }
+      );
+    }
+
+    const teacher = await db
+      .select({ id: teachers.id, name: teachers.name })
+      .from(teachers)
+      .where(eq(teachers.id, teacherId))
+      .limit(1);
+
+    if (teacher.length === 0) {
+      return NextResponse.json(
+        { error: "Selected teacher no longer exists" },
+        { status: 400 }
+      );
+    }
+
+    const newClass = await db
+      .insert(classes)
+      .values({ ...result.data, teacher: teacher[0].name })
+      .returning();
 
     // Create notification for all admin users
     try {

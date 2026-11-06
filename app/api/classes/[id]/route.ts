@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { classes, programs, insertClassSchema } from "@/lib/schema";
+import { classes, programs, teachers, insertClassSchema } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
@@ -92,9 +92,33 @@ export async function PATCH(
       }
     }
 
+    // The class must reference a registered teacher record; the free-text
+    // display name is always derived from that record so class cards, search
+    // and fee reports can never drift from the teacher roster.
+    const teacherId = result.data.teacherId;
+    if (!teacherId) {
+      return NextResponse.json(
+        { error: "Teacher is required" },
+        { status: 400 }
+      );
+    }
+
+    const teacher = await db
+      .select({ id: teachers.id, name: teachers.name })
+      .from(teachers)
+      .where(eq(teachers.id, teacherId))
+      .limit(1);
+
+    if (teacher.length === 0) {
+      return NextResponse.json(
+        { error: "Selected teacher no longer exists" },
+        { status: 400 }
+      );
+    }
+
     const updated = await db
       .update(classes)
-      .set(result.data)
+      .set({ ...result.data, teacher: teacher[0].name })
       .where(eq(classes.id, id))
       .returning();
 
