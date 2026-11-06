@@ -64,6 +64,8 @@ export const teachers = pgTable(
     // Whole years of teaching experience (0–100); NULL when not recorded.
     experience: integer("experience"),
     contractExpiryDate: date("contract_expiry_date"),
+    // UploadThing URL of the profile photo; NULL shows an initials fallback.
+    avatar: text("avatar"),
     specialization: text("specialization"),
     notes: text("notes"),
     // Inactive teachers are hidden from new class assignments but keep their

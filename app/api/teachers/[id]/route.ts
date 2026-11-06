@@ -61,6 +61,7 @@ export async function PATCH(
     const data: Partial<typeof result.data> = { ...result.data };
     if ("email" in data) data.email = emptyToNull(data.email);
     if ("phone" in data) data.phone = emptyToNull(data.phone);
+    if ("avatar" in data) data.avatar = emptyToNull(data.avatar);
     if ("specialization" in data)
       data.specialization = emptyToNull(data.specialization);
     if ("notes" in data) data.notes = emptyToNull(data.notes);

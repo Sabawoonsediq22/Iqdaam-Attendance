@@ -19,10 +19,18 @@ interface ImageUploaderProps {
   onUpload?: (url: string) => void;
   onCrop?: (file: File | null) => void;
   mode?: 'immediate' | 'deferred';
+  /**
+   * Photo already on record (e.g. the teacher's current avatar). Shown as the
+   * preview instead of the pick buttons; "Remove Image" reports `onCrop(null)`
+   * so the caller can clear the column on save.
+   */
+  initialPreview?: string;
+  /** Who the photo is of — used in the camera dialog copy. */
+  subject?: string;
 }
 
-export default function ImageUploader({ onUpload, onCrop, mode = 'immediate' }: ImageUploaderProps) {
-  const [uploadedUrl, setUploadedUrl] = useState<string>("");
+export default function ImageUploader({ onUpload, onCrop, mode = 'immediate', initialPreview = "", subject = "student" }: ImageUploaderProps) {
+  const [uploadedUrl, setUploadedUrl] = useState<string>(initialPreview);
   const [showCameraDialog, setShowCameraDialog] = useState(false);
   const [showCropper, setShowCropper] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string>("");
@@ -199,7 +207,7 @@ export default function ImageUploader({ onUpload, onCrop, mode = 'immediate' }: 
           <DialogHeader>
             <DialogTitle>Take Photo</DialogTitle>
             <DialogDescription>
-              Position the student in the frame, then capture.
+              Position the {subject} in the frame, then capture.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">

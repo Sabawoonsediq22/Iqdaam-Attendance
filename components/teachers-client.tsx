@@ -1,19 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import Link from "next/link";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,26 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { insertTeacherSchema, teacherContractIssue } from "@/lib/schema";
-import type { InsertTeacher } from "@/lib/schema";
-import {
-  daysUntilIso,
-  formatIsoDate,
-  getContractState,
-  todayIsoDate,
-} from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState as SharedEmptyState } from "@/components/empty-state";
 import { Loader } from "@/components/loader";
@@ -61,6 +33,9 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { SearchInput } from "@/components/filters/search-input";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useTeachers, type TeacherWithCount } from "@/hooks/use-teachers";
+import { TeacherFormDialog } from "@/components/teacher-form-dialog";
+import { daysUntilIso, getContractState } from "@/lib/dates";
+import { getInitials } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
@@ -70,16 +45,10 @@ import {
   PencilIcon,
   Trash2,
   MoreVertical,
-  Loader2,
-  Phone,
-  Mail,
   BookOpen,
   UserCheck,
   UserX,
   Search,
-  CalendarDays,
-  CalendarClock,
-  History,
   AlertTriangle,
 } from "lucide-react";
 
@@ -87,377 +56,8 @@ type StatusFilter = "all" | "active" | "inactive";
 type ContractFilter = "all" | "valid" | "expiring" | "expired";
 
 // ---------------------------------------------------------------------------
-// Teacher form (create + edit share one dialog)
-// ---------------------------------------------------------------------------
-
-function TeacherFormDialog({
-  teacher,
-  trigger,
-  open: controlledOpen,
-  onOpenChange,
-}: {
-  teacher?: TeacherWithCount;
-  trigger?: React.ReactNode;
-  /** Controlled mode: pass open/onOpenChange (used by the card edit action). */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  const isEdit = Boolean(teacher);
-  const [internalOpen, setInternalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const queryClient = useQueryClient();
-
-  const open = controlledOpen ?? internalOpen;
-  const setOpen = (value: boolean) => {
-    onOpenChange?.(value);
-    if (controlledOpen === undefined) setInternalOpen(value);
-  };
-
-  const form = useForm<InsertTeacher>({
-    resolver: zodResolver(insertTeacherSchema),
-    defaultValues: isEdit
-      ? {
-          name: teacher!.name,
-          specialization: teacher!.specialization ?? "",
-          phone: teacher!.phone ?? "",
-          email: teacher!.email ?? "",
-          notes: teacher!.notes ?? "",
-          joiningDate: teacher!.joiningDate ?? null,
-          experience: teacher!.experience ?? null,
-          contractExpiryDate: teacher!.contractExpiryDate ?? null,
-          isActive: teacher!.isActive,
-        }
-      : {
-          name: "",
-          specialization: "",
-          phone: "",
-          email: "",
-          notes: "",
-          joiningDate: null,
-          experience: null,
-          contractExpiryDate: null,
-        },
-  });
-
-  const onSubmit = async (data: InsertTeacher) => {
-    // Cross-field rule the schema cannot express on its own (it stays a
-    // plain object for the API's .partial()); surface it on the field.
-    const contractIssue = teacherContractIssue(
-      data.joiningDate,
-      data.contractExpiryDate
-    );
-    if (contractIssue) {
-      form.setError("contractExpiryDate", {
-        type: "manual",
-        message: contractIssue,
-      });
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const response = await fetch(
-        isEdit ? `/api/teachers/${teacher!.id}` : "/api/teachers",
-        {
-          method: isEdit ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        }
-      );
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to save teacher");
-      }
-
-      queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
-      // A rename syncs the teacher name shown on every assigned class
-      queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/notifications/unread"],
-      });
-
-      toast.success(
-        isEdit ? "Teacher updated successfully" : "Teacher added successfully"
-      );
-
-      form.reset();
-      setOpen(false);
-    } catch (error) {
-      toast.error(humanizeError(error));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <GraduationCap className="h-4 w-4" />
-            </span>
-            <span>{isEdit ? "Edit Teacher" : "Add Teacher"}</span>
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit
-              ? "Update the teacher's details. Classes already assigned to them are kept."
-              : "Register a teacher once and select them on every class instead of retyping their name."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Full Name *</FormLabel>
-                      <FormControl>
-                        <Input placeholder="e.g., John Smith" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="specialization"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Specialization</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="e.g., English Language (optional)"
-                          {...field}
-                          value={field.value ?? ""}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="phone"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Phone</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="tel"
-                            placeholder="e.g., 0700 000 000 (optional)"
-                            {...field}
-                            value={field.value ?? ""}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="email"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Email</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="email"
-                            placeholder="e.g., john@example.com (optional)"
-                            {...field}
-                            value={field.value ?? ""}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="joiningDate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Joining Date</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="date"
-                            max={todayIsoDate()}
-                            {...field}
-                            value={field.value ?? ""}
-                            onChange={(event) => {
-                              // The joining date participates in the
-                              // cross-field contract rule — clear its stale
-                              // error when either side changes.
-                              form.clearErrors("contractExpiryDate");
-                              field.onChange(
-                                event.target.value === ""
-                                  ? null
-                                  : event.target.value
-                              );
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="contractExpiryDate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Contract Expiry Date</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="date"
-                            {...field}
-                            value={field.value ?? ""}
-                            onChange={(event) => {
-                              form.clearErrors("contractExpiryDate");
-                              field.onChange(
-                                event.target.value === ""
-                                  ? null
-                                  : event.target.value
-                              );
-                            }}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
-                <FormField
-                  control={form.control}
-                  name="experience"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Experience</FormLabel>
-                      <FormControl>
-                        <div className="relative">
-                          <Input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step={1}
-                            inputMode="numeric"
-                            placeholder="e.g., 5 (optional)"
-                            className="pr-16"
-                            {...field}
-                            value={field.value ?? ""}
-                            onChange={(event) => {
-                              const raw = event.target.value;
-                              field.onChange(raw === "" ? null : Number(raw));
-                            }}
-                          />
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">
-                            years
-                          </span>
-                        </div>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="notes"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Notes</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Availability, subjects taught, or any other notes (optional)"
-                          rows={3}
-                          className="resize-none"
-                          {...field}
-                          value={field.value ?? ""}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                {isEdit && (
-                  <FormField
-                    control={form.control}
-                    name="isActive"
-                    render={({ field }) => (
-                      <FormItem className="flex flex-row items-center justify-between gap-4 rounded-lg border bg-muted/40 px-4 py-3">
-                        <div className="space-y-0.5">
-                          <FormLabel className="text-sm">Active</FormLabel>
-                          <p className="text-xs text-muted-foreground">
-                            Inactive teachers stay on their existing classes but
-                            are hidden from new class assignments.
-                          </p>
-                        </div>
-                        <FormControl>
-                          <Switch
-                            checked={field.value ?? false}
-                            onCheckedChange={field.onChange}
-                            aria-label="Teacher active status"
-                          />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-                )}
-              </div>
-            </div>
-
-            <DialogFooter className="border-t pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                {isSubmitting
-                  ? "Saving..."
-                  : isEdit
-                    ? "Update Teacher"
-                    : "Add Teacher"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Teacher card
+// Teacher card — the "scan layer": photo, name and status badges only.
+// The whole card links to the profile; the actions menu sits on top of it.
 // ---------------------------------------------------------------------------
 
 function TeacherCard({
@@ -522,185 +122,122 @@ function TeacherCard({
     </>
   );
 
-  const details = [teacher.specialization, teacher.phone, teacher.email].filter(
-    Boolean
-  ) as string[];
-
   const contractState = getContractState(teacher.contractExpiryDate);
   const contractDays = teacher.contractExpiryDate
     ? daysUntilIso(teacher.contractExpiryDate)
     : 0;
 
-  const employment = [
-    teacher.joiningDate
-      ? {
-          icon: CalendarDays,
-          text: `Joined ${formatIsoDate(teacher.joiningDate)}`,
-        }
-      : null,
-    teacher.experience !== null && teacher.experience !== undefined
-      ? {
-          icon: History,
-          text: `${teacher.experience} year${
-            teacher.experience === 1 ? "" : "s"
-          } experience`,
-        }
-      : null,
-    teacher.contractExpiryDate
-      ? {
-          icon: CalendarClock,
-          text: `${
-            contractState === "expired" ? "Contract ended" : "Contract until"
-          } ${formatIsoDate(teacher.contractExpiryDate)}`,
-        }
-      : null,
-  ].filter(Boolean) as { icon: typeof CalendarDays; text: string }[];
-
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-lg font-semibold">{teacher.name}</p>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <Badge variant={teacher.isActive ? "success" : "secondary"}>
-                  {teacher.isActive ? "Active" : "Inactive"}
+    <div className="group relative">
+      <Link
+        href={`/teachers/${teacher.id}`}
+        className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`Open ${teacher.name}'s profile`}
+      >
+        <Card className="h-full transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
+          <CardContent className="flex flex-col items-center gap-3 px-4 py-6 text-center">
+            <Avatar className="h-16 w-16 ring-2 ring-border">
+              <AvatarImage src={teacher.avatar ?? undefined} alt={teacher.name} />
+              <AvatarFallback className="bg-primary/10 text-base font-semibold text-primary">
+                {getInitials(teacher.name)}
+              </AvatarFallback>
+            </Avatar>
+
+            <p className="w-full truncate text-base font-semibold leading-tight">
+              {teacher.name}
+            </p>
+
+            <div className="flex flex-wrap justify-center gap-1.5">
+              <Badge variant={teacher.isActive ? "success" : "secondary"}>
+                {teacher.isActive ? "Active" : "Inactive"}
+              </Badge>
+              {contractState === "expired" && (
+                <Badge variant="danger">
+                  <AlertTriangle className="mr-1 h-3 w-3" />
+                  Contract expired
                 </Badge>
-                {contractState === "expired" && (
-                  <Badge variant="danger">
-                    <AlertTriangle className="mr-1 h-3 w-3" />
-                    Contract expired
-                  </Badge>
-                )}
-                {contractState === "expiring" && (
-                  <Badge variant="warning">
-                    <AlertTriangle className="mr-1 h-3 w-3" />
-                    {contractDays === 0
-                      ? "Contract expires today"
-                      : `Expires in ${contractDays} day${
-                          contractDays === 1 ? "" : "s"
-                        }`}
-                  </Badge>
-                )}
-                <Badge variant="outline">
-                  <BookOpen className="mr-1 h-3 w-3" />
-                  {teacher.classCount} class
-                  {teacher.classCount !== 1 ? "es" : ""}
+              )}
+              {contractState === "expiring" && (
+                <Badge variant="warning">
+                  <AlertTriangle className="mr-1 h-3 w-3" />
+                  {contractDays === 0
+                    ? "Contract expires today"
+                    : `Expires in ${contractDays} day${
+                        contractDays === 1 ? "" : "s"
+                      }`}
                 </Badge>
-              </div>
+              )}
+              <Badge variant="outline">
+                <BookOpen className="mr-1 h-3 w-3" />
+                {teacher.classCount} class
+                {teacher.classCount !== 1 ? "es" : ""}
+              </Badge>
             </div>
-          </div>
+          </CardContent>
+        </Card>
+      </Link>
 
-          {isMobile ? (
-            <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
-              <DrawerTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Teacher actions">
-                  <MoreVertical />
-                </Button>
-              </DrawerTrigger>
-              <DrawerContent className="max-h-[90vh]">
-                <DrawerHeader>
-                  <DrawerTitle>Actions</DrawerTitle>
-                </DrawerHeader>
-                <div className="space-y-2 p-4">{actions}</div>
-              </DrawerContent>
-            </Drawer>
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Teacher actions">
-                  <MoreVertical />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem
-                  onSelect={(e) => e.preventDefault()}
-                  onClick={openEdit}
-                  className="cursor-pointer"
-                >
-                  <PencilIcon className="mr-2 h-4 w-4" />
-                  Edit Teacher
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={(e) => e.preventDefault()}
-                  onClick={runToggle}
-                  className="cursor-pointer"
-                >
-                  {teacher.isActive ? (
-                    <>
-                      <UserX className="mr-2 h-4 w-4" />
-                      Deactivate
-                    </>
-                  ) : (
-                    <>
-                      <UserCheck className="mr-2 h-4 w-4" />
-                      Activate
-                    </>
-                  )}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={(e) => e.preventDefault()}
-                  onClick={runDelete}
-                  className="cursor-pointer text-destructive focus:text-destructive"
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete Teacher
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-2">
-        {employment.length > 0 && (
-          <ul className="space-y-1.5 text-sm text-muted-foreground">
-            {employment.map((item) => (
-              <li key={item.text} className="flex items-center gap-2">
-                <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">{item.text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {details.length > 0 ? (
-          <ul className="space-y-1.5 text-sm text-muted-foreground">
-            {teacher.specialization && (
-              <li className="flex items-center gap-2">
-                <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">{teacher.specialization}</span>
-              </li>
-            )}
-            {teacher.phone && (
-              <li className="flex items-center gap-2">
-                <Phone className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">{teacher.phone}</span>
-              </li>
-            )}
-            {teacher.email && (
-              <li className="flex items-center gap-2">
-                <Mail className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">{teacher.email}</span>
-              </li>
-            )}
-          </ul>
+      {/* Actions float above the link so a click never navigates. */}
+      <div className="absolute right-2 top-2">
+        {isMobile ? (
+          <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
+            <DrawerTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Teacher actions">
+                <MoreVertical />
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent className="max-h-[90vh]">
+              <DrawerHeader>
+                <DrawerTitle>Actions</DrawerTitle>
+              </DrawerHeader>
+              <div className="space-y-2 p-4">{actions}</div>
+            </DrawerContent>
+          </Drawer>
         ) : (
-          <p className="text-sm italic text-muted-foreground">
-            No contact details yet.
-          </p>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Teacher actions">
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={openEdit}
+                className="cursor-pointer"
+              >
+                <PencilIcon className="mr-2 h-4 w-4" />
+                Edit Teacher
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={runToggle}
+                className="cursor-pointer"
+              >
+                {teacher.isActive ? (
+                  <>
+                    <UserX className="mr-2 h-4 w-4" />
+                    Deactivate
+                  </>
+                ) : (
+                  <>
+                    <UserCheck className="mr-2 h-4 w-4" />
+                    Activate
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={runDelete}
+                className="cursor-pointer text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete Teacher
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
-
-        {teacher.notes && (
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {teacher.notes}
-          </p>
-        )}
-      </CardContent>
+      </div>
 
       {/* Edit dialog lives with the card so any trigger can open it */}
       <TeacherFormDialog
@@ -708,7 +245,7 @@ function TeacherCard({
         open={editOpen}
         onOpenChange={setEditOpen}
       />
-    </Card>
+    </div>
   );
 }
 
