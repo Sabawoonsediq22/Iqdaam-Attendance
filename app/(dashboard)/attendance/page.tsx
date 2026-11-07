@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, Suspense } from "react";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
@@ -24,9 +24,7 @@ import {
 } from "lucide-react";
 import type { Class, Student, Attendance } from "@/lib/schema";
 import AttendanceClassSelector from "@/components/AttendanceClassSelector";
-import StudentDetailsModal from "@/components/StudentDetailsModal";
-import EditStudentModal from "@/components/EditStudentModal";
-import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
+import Link from "next/link";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,18 +44,14 @@ import { isAfter, startOfDay, format } from "date-fns";
 import { getStudentAvatarSrc } from "@/lib/utils";
 
 function AttendancePageContent() {
-  const [selectedClass, setSelectedClass] = useState<string>("");
+  // Class explicitly chosen in the UI (null = nothing picked yet)
+  const [pickedClass, setPickedClass] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(
     new Date().toISOString().split("T")[0]
   );
   const [localAttendance, setLocalAttendance] = useState<
     Record<string, "present" | "absent" | "late">
   >({});
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [isStudentModalOpen, setIsStudentModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -69,18 +63,16 @@ function AttendancePageContent() {
   // Use all classes for attendance (no status filtering needed)
   const classes = allClasses;
 
-  // Auto-select class from URL parameter
-  useEffect(() => {
-    const classIdFromUrl = searchParams.get("classId");
-    if (classIdFromUrl && classes.length > 0) {
-      const classExists = classes.find((cls) => cls.id === classIdFromUrl);
-      if (classExists) {
-        setSelectedClass(classIdFromUrl);
-      } else {
-        // Clear the selection if class doesn't exist
-      }
-    }
-  }, [searchParams, classes]);
+  // Class to show: an explicit user pick wins, otherwise the class from the
+  // URL (?classId=...) — applied only once the roster has loaded and that
+  // class really exists. Derived during render rather than synced inside an
+  // effect, so there is no extra render pass and no stale URL value.
+  const urlClassId = searchParams.get("classId") ?? "";
+  const selectedClass =
+    pickedClass ??
+    (urlClassId && classes.some((cls) => cls.id === urlClassId)
+      ? urlClassId
+      : "");
 
   const { data: students = [], isLoading: isStudentsLoading } = useQuery<
     Student[]
@@ -267,52 +259,6 @@ function AttendancePageContent() {
     }
   };
 
-  const handleStudentClick = (student: Student) => {
-    setSelectedStudent(student);
-    setIsStudentModalOpen(true);
-  };
-
-  const handleEditStudent = () => {
-    setIsEditModalOpen(true);
-  };
-
-  const confirmDeleteStudent = async () => {
-    if (!selectedStudent) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/students/${selectedStudent.id}`, {
-        method: "DELETE",
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to delete student");
-      }
-
-      queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/students"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/attendance"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/notifications/unread"],
-      });
-
-      toast.success("Student deleted successfully");
-
-      setIsDeleteModalOpen(false);
-      setSelectedStudent(null);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to delete student"
-      );
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   const selectedClassData = classes.find((c) => c.id === selectedClass);
 
   return (
@@ -327,7 +273,7 @@ function AttendancePageContent() {
             <AttendanceClassSelector
               classes={classes}
               selectedClass={selectedClass}
-              onClassChange={setSelectedClass}
+              onClassChange={setPickedClass}
             />
           </div>
 
@@ -447,27 +393,32 @@ function AttendancePageContent() {
                           studentAttendance?.status
                         )}`}
                       >
-                        {/* Student Avatar */}
-                        <Avatar
-                          className="h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 ring-2 ring-muted shrink-0 cursor-pointer hover:ring-primary/50 transition-colors"
-                          onClick={() => handleStudentClick(student)}
+                        {/* Student Avatar — opens the profile page */}
+                        <Link
+                          href={`/students/${student.id}`}
+                          aria-label={`Open ${student.name}'s profile`}
+                          className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <AvatarImage
-                            src={getStudentAvatarSrc(student.avatar, student.gender)}
-                            alt={student.name}
-                          />
-                          <AvatarFallback className="text-sm font-semibold bg-primary/10 text-primary">
-                            {getInitials(student.name)}
-                          </AvatarFallback>
-                        </Avatar>
+                          <Avatar className="h-12 w-12 sm:h-14 sm:w-14 md:h-16 md:w-16 ring-2 ring-muted transition-colors hover:ring-primary/50">
+                            <AvatarImage
+                              src={getStudentAvatarSrc(student.avatar, student.gender)}
+                              alt={student.name}
+                            />
+                            <AvatarFallback className="text-sm font-semibold bg-primary/10 text-primary">
+                              {getInitials(student.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                        </Link>
 
                         {/* Student Information */}
                         <div className="flex-1 min-w-0">
-                          <h3
-                            className="text-sm font-semibold leading-tight truncate cursor-pointer hover:text-primary transition-colors"
-                            onClick={() => handleStudentClick(student)}
-                          >
-                            {student.name}
+                          <h3 className="text-sm font-semibold leading-tight truncate">
+                            <Link
+                              href={`/students/${student.id}`}
+                              className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                            >
+                              {student.name}
+                            </Link>
                           </h3>
                           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed truncate">
                             {student.fatherName}
@@ -580,36 +531,6 @@ function AttendancePageContent() {
             </CardContent>
           </Card>
         ) : null}
-
-        <StudentDetailsModal
-          student={selectedStudent}
-          isOpen={isStudentModalOpen}
-          onClose={() => setIsStudentModalOpen(false)}
-          onEdit={handleEditStudent}
-          onStudentChange={() => {
-            setIsStudentModalOpen(false);
-            setSelectedStudent(null);
-          }}
-        />
-
-        <EditStudentModal
-          student={selectedStudent}
-          isOpen={isEditModalOpen}
-          onClose={() => setIsEditModalOpen(false)}
-          onSuccess={() => {
-            setIsEditModalOpen(false);
-            setSelectedStudent(null);
-          }}
-        />
-
-        <DeleteConfirmationModal
-          isOpen={isDeleteModalOpen}
-          onClose={() => setIsDeleteModalOpen(false)}
-          onConfirm={confirmDeleteStudent}
-          title="Delete Student"
-          description={`Are you sure you want to delete ${selectedStudent?.name}? This action cannot be undone and will also remove all attendance records for this student.`}
-          isDeleting={isDeleting}
-        />
       </div>
     </TooltipProvider>
   );

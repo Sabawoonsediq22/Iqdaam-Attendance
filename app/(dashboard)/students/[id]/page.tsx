@@ -30,6 +30,7 @@ import { DetailRow } from "@/components/detail-row";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import EditStudentModal from "@/components/EditStudentModal";
 import EditFeeModal from "@/components/EditFeeModal";
+import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
@@ -41,6 +42,7 @@ import {
   ArrowLeft,
   BookOpen,
   CalendarCheck,
+  Camera,
   Clock,
   Hash,
   Mail,
@@ -195,6 +197,7 @@ export default function StudentProfilePage() {
   });
 
   const [editOpen, setEditOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -378,23 +381,34 @@ export default function StudentProfilePage() {
         />
         <CardContent className="-mt-12 pb-6">
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
-            <button
-              type="button"
-              onClick={() => setViewerOpen(true)}
-              aria-label={`View ${student.name}'s profile picture`}
-              title="View profile picture"
-              className="relative cursor-zoom-in rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Avatar className="h-24 w-24 ring-4 ring-background shadow-lg">
-                <AvatarImage
-                  src={getStudentAvatarSrc(student.avatar, student.gender)}
-                  alt={student.name}
-                />
-                <AvatarFallback className="bg-primary/15 text-2xl font-bold text-primary">
-                  {getInitials(student.name)}
-                </AvatarFallback>
-              </Avatar>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setViewerOpen(true)}
+                aria-label={`View ${student.name}'s profile picture`}
+                title="View profile picture"
+                className="cursor-zoom-in rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Avatar className="h-24 w-24 ring-4 ring-background shadow-lg">
+                  <AvatarImage
+                    src={getStudentAvatarSrc(student.avatar, student.gender)}
+                    alt={student.name}
+                  />
+                  <AvatarFallback className="bg-primary/15 text-2xl font-bold text-primary">
+                    {getInitials(student.name)}
+                  </AvatarFallback>
+                </Avatar>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvatarOpen(true)}
+                aria-label="Change profile photo"
+                title="Change profile photo"
+                className="absolute bottom-0 right-0 rounded-full bg-primary p-2 text-primary-foreground shadow-md transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Camera className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             <div className="min-w-0 flex-1 text-center sm:pb-1 sm:text-left">
               <h1 className="truncate text-2xl font-bold tracking-tight">
@@ -878,6 +892,11 @@ export default function StudentProfilePage() {
           setIsEditFeeOpen(false);
           setSelectedFee(null);
         }}
+      />
+      <StudentAvatarDialog
+        student={student}
+        open={avatarOpen}
+        onOpenChange={setAvatarOpen}
       />
       <DeleteConfirmationModal
         isOpen={deleteOpen}

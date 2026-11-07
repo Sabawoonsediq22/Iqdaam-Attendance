@@ -1,7 +1,7 @@
 /* eslint-disable react/no-unescaped-entities */
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -46,10 +46,6 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { format, subDays, eachDayOfInterval } from "date-fns";
 import Link from "next/link";
-import StudentDetailsModal from "@/components/StudentDetailsModal";
-import EditStudentModal from "@/components/EditStudentModal";
-import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
-import { toast } from "sonner";
 
 interface Stats {
   totalStudents: number;
@@ -67,13 +63,7 @@ interface Stats {
 export default function DashboardView() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [lastRefresh, setLastRefresh] = useState(new Date());
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [isStudentDetailsOpen, setIsStudentDetailsOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
-  const queryClient = useQueryClient();
 
   const {
     data: stats,
@@ -242,46 +232,6 @@ export default function DashboardView() {
   const handleRefresh = () => {
     refetchStats();
     setLastRefresh(new Date());
-  };
-
-  const handleEdit = () => {
-    setIsStudentDetailsOpen(false);
-    setIsEditModalOpen(true);
-  };
-
-  const confirmDelete = async () => {
-    if (!selectedStudent) return;
-
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/students/${selectedStudent.id}`, {
-        method: "DELETE",
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to delete student");
-      }
-
-      await queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/students"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-      await queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      await queryClient.invalidateQueries({
-        queryKey: ["/api/notifications/unread"],
-      });
-
-      toast.success("Student deleted successfully");
-
-      setIsDeleteModalOpen(false);
-      setSelectedStudent(null);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to delete student"
-      );
-    } finally {
-      setIsDeleting(false);
-    }
   };
 
   const getGreeting = () => {
@@ -612,44 +562,63 @@ export default function DashboardView() {
                 description="Attendance records will appear here"
               />
             ) : (
-              recentActivity.map((activity) => (
-                <div
-                  key={activity.id}
-                  className="flex items-center gap-3 sm:gap-4 p-3 rounded-lg hover:bg-muted/50 transition-colors cursor-pointer"
-                  onClick={() => {
-                    if (activity.student) {
-                      setSelectedStudent(activity.student);
-                      setIsStudentDetailsOpen(true);
-                    }
-                  }}
-                  data-testid={`activity-${activity.id}`}
-                >
-                  <Avatar className="h-10 w-10 sm:h-12 sm:w-12 border-2 border-background shrink-0">
-                    <AvatarImage
-                      src={getStudentAvatarSrc(activity.avatar, activity.gender)}
-                      alt={activity.name}
-                    />
-                    <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xs sm:text-sm">
-                      {getInitials(activity.name)}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold truncate text-sm sm:text-base">
-                      {activity.name}
-                    </p>
-                    <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                      {activity.class}
-                    </p>
+              recentActivity.map((activity) => {
+                const row = (
+                  <>
+                    <Avatar className="h-10 w-10 sm:h-12 sm:w-12 border-2 border-background shrink-0">
+                      <AvatarImage
+                        src={getStudentAvatarSrc(
+                          activity.avatar,
+                          activity.gender
+                        )}
+                        alt={activity.name}
+                      />
+                      <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xs sm:text-sm">
+                        {getInitials(activity.name)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold truncate text-sm sm:text-base">
+                        {activity.name}
+                      </p>
+                      <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                        {activity.class}
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0">
+                      <AttendanceBadge status={activity.status} />
+                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {activity.time}
+                      </span>
+                    </div>
+                  </>
+                );
+                const rowClassName =
+                  "flex items-center gap-3 sm:gap-4 p-3 rounded-lg transition-colors";
+
+                // A record for a known student opens their profile page; a
+                // record whose student can't be resolved stays a plain row.
+                return activity.student ? (
+                  <Link
+                    key={activity.id}
+                    href={`/students/${activity.student.id}`}
+                    aria-label={`Open ${activity.name}'s profile`}
+                    className={`${rowClassName} outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring`}
+                    data-testid={`activity-${activity.id}`}
+                  >
+                    {row}
+                  </Link>
+                ) : (
+                  <div
+                    key={activity.id}
+                    className={rowClassName}
+                    data-testid={`activity-${activity.id}`}
+                  >
+                    {row}
                   </div>
-                  <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0">
-                    <AttendanceBadge status={activity.status} />
-                    <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      {activity.time}
-                    </span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -784,32 +753,6 @@ export default function DashboardView() {
         </div>
       </div>
 
-      <StudentDetailsModal
-        student={selectedStudent}
-        isOpen={isStudentDetailsOpen}
-        onClose={() => setIsStudentDetailsOpen(false)}
-        onEdit={handleEdit}
-      />
-
-      <EditStudentModal
-        student={selectedStudent}
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        onSuccess={() => {
-          setIsEditModalOpen(false);
-          setSelectedStudent(null);
-        }}
-      />
-
-      <DeleteConfirmationModal
-        isOpen={isDeleteModalOpen}
-        onClose={() => setIsDeleteModalOpen(false)}
-        onConfirm={confirmDelete}
-        title="Delete Student"
-        description={`Are you sure you want to delete ${selectedStudent?.name}? This action cannot be undone.`}
-        isDeleting={isDeleting}
-      />
-
       <ResponsiveDialog
         open={isAbsentModalOpen}
         onOpenChange={setIsAbsentModalOpen}
@@ -824,39 +767,44 @@ export default function DashboardView() {
         ) : (
           <ul className="space-y-3">
             {absentStudents.map((student) => (
-              <li
-                key={student.id}
-                className="flex items-center gap-3 p-4 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
-              >
-                <Avatar className="h-16 w-16 border-2 border-background shrink-0">
-                  <AvatarImage
-                    src={getStudentAvatarSrc(student.avatar, student.gender)}
-                    alt={student.name}
-                  />
-                  <AvatarFallback className="bg-primary/10 text-primary font-semibold">
-                    {getInitials(student.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <p className="font-semibold text-sm truncate">{student.name}</p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {student.fatherName}
-                  </p>
-                </div>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Phone className="h-4 w-4 text-muted-foreground" />
+              <li key={student.id}>
+                <Link
+                  href={`/students/${student.id}`}
+                  aria-label={`Open ${student.name}'s profile`}
+                  className="flex items-center gap-3 p-4 rounded-lg border bg-card transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Avatar className="h-16 w-16 border-2 border-background shrink-0">
+                    <AvatarImage
+                      src={getStudentAvatarSrc(student.avatar, student.gender)}
+                      alt={student.name}
+                    />
+                    <AvatarFallback className="bg-primary/10 text-primary font-semibold">
+                      {getInitials(student.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex-1 min-w-0 space-y-1">
                     <p className="font-semibold text-sm truncate">
-                      {student.phone}
+                      {student.name}
                     </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <BookOpen className="h-4 w-4 text-muted-foreground" />
                     <p className="text-xs text-muted-foreground truncate">
-                      {student.class}
+                      {student.fatherName}
                     </p>
                   </div>
-                </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Phone className="h-4 w-4 text-muted-foreground" />
+                      <p className="font-semibold text-sm truncate">
+                        {student.phone}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-muted-foreground" />
+                      <p className="text-xs text-muted-foreground truncate">
+                        {student.class}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>
