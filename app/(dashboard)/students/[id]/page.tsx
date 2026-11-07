@@ -1,0 +1,912 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { useParams, useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/empty-state";
+import { Loader } from "@/components/loader";
+import { DetailRow } from "@/components/detail-row";
+import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
+import EditStudentModal from "@/components/EditStudentModal";
+import EditFeeModal from "@/components/EditFeeModal";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
+import { toast } from "sonner";
+import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
+import type { Attendance, Class, Student, StudentClass } from "@/lib/schema";
+import { eachDayOfInterval, endOfMonth, format, startOfMonth } from "date-fns";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  CalendarCheck,
+  Clock,
+  Hash,
+  Mail,
+  PencilIcon,
+  Phone,
+  Search,
+  Trash2,
+  User,
+  Users,
+  Wallet,
+} from "lucide-react";
+
+/** A fee row as returned by GET /api/fees?studentId= (dates are strings). */
+type FeeWithDetails = {
+  id: string;
+  studentId: string;
+  classId: string;
+  feeToBePaid: string;
+  feePaid: string | null;
+  feeUnpaid: string | null;
+  paymentDate: Date | null;
+  createdAt: Date;
+  studentName: string;
+  fatherName: string;
+  className: string;
+  teacherName: string;
+};
+
+type RawFee = Omit<FeeWithDetails, "createdAt" | "paymentDate"> & {
+  createdAt: string;
+  paymentDate: string | null;
+};
+
+/* Status tokens aligned with the app's attendance palette */
+const statusTile: Record<string, string> = {
+  present:
+    "border-attendance-present/30 bg-attendance-present/10 text-attendance-present",
+  absent: "border-attendance-absent/30 bg-attendance-absent/10 text-attendance-absent",
+  late: "border-attendance-late/30 bg-attendance-late/10 text-attendance-late",
+};
+
+const statusDot: Record<string, string> = {
+  present: "bg-attendance-present",
+  absent: "bg-attendance-absent",
+  late: "bg-attendance-late",
+};
+
+const placeholder = (
+  <span className="italic text-muted-foreground">Not provided</span>
+);
+
+/** Small stat tile for the attendance summary. */
+function StatTile({
+  label,
+  value,
+  dot,
+}: {
+  label: string;
+  value: string | number;
+  dot: string;
+}) {
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      <div className="flex items-center gap-2">
+        <span className={cn("size-2 shrink-0 rounded-full", dot)} />
+        <p className="truncate text-xs font-medium text-muted-foreground">
+          {label}
+        </p>
+      </div>
+      <p className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}
+
+/** Minimal label-above-value field used in the fee rows. */
+function InfoField({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="mt-0.5 truncate text-sm font-medium">{children}</div>
+    </div>
+  );
+}
+
+/**
+ * Student profile page — the counterpart of /teachers/[id].
+ *
+ * Clicking a student card navigates here instead of opening a modal: the URL
+ * is shareable and refresh-safe, the browser back button returns to the list,
+ * and the record renders straight from the shared ["/api/students"] cache.
+ * Carries everything the old details modal exposed (info, attendance calendar
+ * + distribution, fee management) in a single scrollable page.
+ */
+export default function StudentProfilePage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  const {
+    data: students = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery<Student[]>({ queryKey: ["/api/students"] });
+
+  const student = students.find((item) => item.id === id);
+
+  const { data: classes = [], isLoading: classesLoading } = useQuery<Class[]>({
+    queryKey: ["/api/classes"],
+  });
+  const { data: studentClasses = [] } = useQuery<StudentClass[]>({
+    queryKey: ["/api/student-classes"],
+  });
+
+  const {
+    data: attendance = [],
+    isError: attendanceError,
+    refetch: refetchAttendance,
+  } = useQuery<Attendance[]>({
+    queryKey: ["/api/attendance", id],
+    enabled: Boolean(student),
+    queryFn: async () => {
+      const res = await fetch(`/api/attendance?studentId=${id}`);
+      if (!res.ok) throw new Error("Failed to fetch attendance");
+      return res.json();
+    },
+  });
+
+  const {
+    data: fees = [],
+    isError: feesError,
+    refetch: refetchFees,
+  } = useQuery<FeeWithDetails[]>({
+    queryKey: ["/api/fees", id],
+    enabled: Boolean(student),
+    queryFn: async () => {
+      const res = await fetch(`/api/fees?studentId=${id}`);
+      if (!res.ok) throw new Error("Failed to fetch fees");
+      const data: RawFee[] = await res.json();
+      return data.map((fee) => ({
+        ...fee,
+        createdAt: new Date(fee.createdAt),
+        paymentDate: fee.paymentDate ? new Date(fee.paymentDate) : null,
+      }));
+    },
+  });
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
+  const [isEditFeeOpen, setIsEditFeeOpen] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState<Date>(
+    startOfMonth(new Date())
+  );
+  const [selectedClass, setSelectedClass] = useState("");
+
+  const enrolledClasses = useMemo(
+    () =>
+      studentClasses
+        .filter((sc) => sc.studentId === id)
+        .map((sc) => classes.find((cls) => cls.id === sc.classId))
+        .filter((cls): cls is Class => Boolean(cls)),
+    [studentClasses, classes, id]
+  );
+
+  // Effective selected class: user selection or the first enrollment
+  const effectiveSelectedClass =
+    selectedClass ||
+    (enrolledClasses.length > 0 ? enrolledClasses[0].id : "");
+
+  const getClassName = (classId: string) =>
+    classes.find((c) => c.id === classId)?.name ?? "Unknown Class";
+
+  const handleDelete = async () => {
+    if (!student) return;
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/students/${student.id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to delete student");
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["/api/students"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+      queryClient.invalidateQueries({
+        queryKey: ["/api/notifications/unread"],
+      });
+
+      toast.success("Student deleted successfully");
+      router.push("/students");
+    } catch (error) {
+      toast.error(humanizeError(error));
+      setIsDeleting(false);
+    }
+  };
+
+  /* ---------- attendance computations (scoped to month + class) ---------- */
+
+  const attendanceStats = useMemo(() => {
+    if (attendance.length === 0) {
+      return { present: 0, absent: 0, late: 0, total: 0 };
+    }
+    return {
+      present: attendance.filter((a) => a?.status === "present").length,
+      absent: attendance.filter((a) => a?.status === "absent").length,
+      late: attendance.filter((a) => a?.status === "late").length,
+      total: attendance.length,
+    };
+  }, [attendance]);
+
+  // Late days count as half attendance for the overall rate
+  const attendanceRate = attendanceStats.total
+    ? Math.round(
+        ((attendanceStats.present + attendanceStats.late / 2) /
+          attendanceStats.total) *
+          100
+      )
+    : 0;
+
+  const monthlyAttendance = useMemo(() => {
+    const start = startOfMonth(selectedMonth);
+    const end = endOfMonth(selectedMonth);
+    return eachDayOfInterval({ start, end }).map((date) => {
+      const dateStr = format(date, "yyyy-MM-dd");
+      const record = attendance.find(
+        (a) => a.classId === effectiveSelectedClass && a.date === dateStr
+      );
+      return {
+        date,
+        dateStr,
+        status: record?.status || null,
+        dayName: format(date, "EEE"),
+        dayNumber: format(date, "d"),
+      };
+    });
+  }, [attendance, effectiveSelectedClass, selectedMonth]);
+
+  const monthlyStats = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    let late = 0;
+    for (const day of monthlyAttendance) {
+      if (day.status === "present") present += 1;
+      else if (day.status === "absent") absent += 1;
+      else if (day.status === "late") late += 1;
+    }
+    return { present, absent, late, total: present + absent + late };
+  }, [monthlyAttendance]);
+
+  const distributionData = [
+    { name: "Present", value: monthlyStats.present, color: "hsl(var(--success))" },
+    { name: "Absent", value: monthlyStats.absent, color: "hsl(var(--destructive))" },
+    { name: "Late", value: monthlyStats.late, color: "hsl(var(--warning))" },
+  ];
+
+  const backButton = (
+    <Link
+      href="/students"
+      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="h-4 w-4" />
+      Back to Students
+    </Link>
+  );
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        {backButton}
+        <Loader variant="skeleton" shape="students" className="max-w-none" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="space-y-6">
+        {backButton}
+        <EmptyState
+          icon={Search}
+          title="Couldn't load this student"
+          description="Something went wrong while fetching the student list. Please try again."
+          action={
+            <Button variant="outline" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!student) {
+    return (
+      <div className="space-y-6">
+        {backButton}
+        <EmptyState
+          icon={Users}
+          title="Student not found"
+          description="This student may have been deleted, or the link is incorrect."
+          action={
+            <Button variant="outline" onClick={() => router.push("/students")}>
+              Back to Students
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {backButton}
+
+      {/* Hero: identity, status and the page-level actions */}
+      <Card className="overflow-hidden">
+        <div
+          aria-hidden
+          className="h-20 bg-gradient-to-r from-primary/25 via-primary/10 to-transparent"
+        />
+        <CardContent className="-mt-12 pb-6">
+          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
+            <button
+              type="button"
+              onClick={() => setViewerOpen(true)}
+              aria-label={`View ${student.name}'s profile picture`}
+              title="View profile picture"
+              className="relative cursor-zoom-in rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Avatar className="h-24 w-24 ring-4 ring-background shadow-lg">
+                <AvatarImage
+                  src={getStudentAvatarSrc(student.avatar, student.gender)}
+                  alt={student.name}
+                />
+                <AvatarFallback className="bg-primary/15 text-2xl font-bold text-primary">
+                  {getInitials(student.name)}
+                </AvatarFallback>
+              </Avatar>
+            </button>
+
+            <div className="min-w-0 flex-1 text-center sm:pb-1 sm:text-left">
+              <h1 className="truncate text-2xl font-bold tracking-tight">
+                {student.name}
+              </h1>
+              <p className="truncate text-sm text-muted-foreground">
+                Son/daughter of {student.fatherName}
+              </p>
+              <div className="mt-2 flex flex-wrap justify-center gap-1.5 sm:justify-start">
+                <Badge variant="secondary">{student.gender}</Badge>
+                {student.studentId && (
+                  <Badge variant="outline">
+                    <Hash className="mr-1 h-3 w-3" />
+                    <span className="tabular-nums">{student.studentId}</span>
+                  </Badge>
+                )}
+                <Badge variant="outline">
+                  <BookOpen className="mr-1 h-3 w-3" />
+                  {enrolledClasses.length} class
+                  {enrolledClasses.length === 1 ? "" : "es"}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-2 sm:pb-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditOpen(true)}
+              >
+                <PencilIcon className="mr-2 h-4 w-4" />
+                Edit
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Facts */}
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Contact</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <DetailRow icon={Phone} label="Phone">
+              {student.phone || placeholder}
+            </DetailRow>
+            <DetailRow icon={Mail} label="Email">
+              {student.email || placeholder}
+            </DetailRow>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Student information</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <DetailRow icon={Users} label="Father's name">
+              {student.fatherName}
+            </DetailRow>
+            <DetailRow icon={User} label="Gender">
+              {student.gender}
+            </DetailRow>
+            <DetailRow icon={Hash} label="Student ID">
+              {student.studentId ? (
+                <span className="tabular-nums">{student.studentId}</span>
+              ) : (
+                <span className="italic text-muted-foreground">
+                  Not assigned
+                </span>
+              )}
+            </DetailRow>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Enrolled classes */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BookOpen className="h-4 w-4 text-primary" aria-hidden />
+            Enrolled classes
+          </CardTitle>
+          <Badge variant="outline">
+            {enrolledClasses.length} class
+            {enrolledClasses.length === 1 ? "" : "es"}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          {classesLoading ? (
+            <Loader variant="skeleton" shape="classes" className="max-w-none" />
+          ) : enrolledClasses.length === 0 ? (
+            <p className="text-sm italic text-muted-foreground">
+              Not enrolled in any class yet. Use Edit to update this student, or
+              add them to a class from the Classes page.
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {enrolledClasses.map((cls) => (
+                <li key={cls.id}>
+                  <Link
+                    href="/classes"
+                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-muted/40"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {cls.name}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        Taught by {cls.teacher} · Starts{" "}
+                        {format(cls.startDate, "MMM d, yyyy")}
+                      </p>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+                      <Clock className="h-3.5 w-3.5" aria-hidden />
+                      {cls.time}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Attendance */}
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <CalendarCheck className="h-4 w-4 text-primary" aria-hidden />
+            Attendance
+          </CardTitle>
+          {attendanceStats.total > 0 && (
+            <Badge variant="outline">{attendanceRate}% rate</Badge>
+          )}
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {attendanceError ? (
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+              <p className="flex items-center gap-2 text-sm text-destructive">
+                <AlertTriangle className="h-4 w-4" aria-hidden />
+                Couldn&apos;t load attendance records.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => refetchAttendance()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : enrolledClasses.length === 0 ? (
+            <p className="text-sm italic text-muted-foreground">
+              No attendance to show — this student isn&apos;t enrolled in any
+              class yet.
+            </p>
+          ) : (
+            <>
+              {/* Filters */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex flex-1 flex-col gap-1">
+                  <label
+                    htmlFor="attendance-month"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Month
+                  </label>
+                  <Input
+                    id="attendance-month"
+                    type="month"
+                    value={format(selectedMonth, "yyyy-MM")}
+                    onChange={(e) => {
+                      const date = new Date(e.target.value + "-01");
+                      if (!isNaN(date.getTime())) setSelectedMonth(date);
+                    }}
+                    className="w-full"
+                  />
+                </div>
+                <div className="flex flex-1 flex-col gap-1">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Class
+                  </label>
+                  <Select
+                    value={effectiveSelectedClass}
+                    onValueChange={setSelectedClass}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Choose a class" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {enrolledClasses.map((cls) => (
+                        <SelectItem key={cls.id} value={cls.id}>
+                          {cls.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Calendar — Fridays are the school weekend and hidden */}
+              <div>
+                <h3 className="mb-3 text-sm font-semibold">
+                  {format(selectedMonth, "MMMM yyyy")} —{" "}
+                  {getClassName(effectiveSelectedClass)}
+                </h3>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
+                  {monthlyAttendance
+                    .filter((day) => day.date.getDay() !== 5)
+                    .map((day) => (
+                      <div
+                        key={day.dateStr}
+                        className={cn(
+                          "flex flex-col items-center gap-1 rounded-lg border p-2.5 text-center",
+                          day.status
+                            ? statusTile[day.status]
+                            : "border-border bg-muted/40 text-muted-foreground"
+                        )}
+                      >
+                        <span className="text-xs font-medium">
+                          {day.dayName}
+                        </span>
+                        <span className="text-sm font-semibold leading-none">
+                          {day.dayNumber}
+                        </span>
+                        <span
+                          className={cn(
+                            "size-2 rounded-full",
+                            day.status
+                              ? statusDot[day.status]
+                              : "border border-border bg-transparent"
+                          )}
+                          aria-hidden
+                        />
+                      </div>
+                    ))}
+                </div>
+
+                {/* Legend */}
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                  {Object.entries(statusDot).map(([status, dot]) => (
+                    <span
+                      key={status}
+                      className="flex items-center gap-1.5 capitalize"
+                    >
+                      <span
+                        className={cn("size-2 rounded-full", dot)}
+                        aria-hidden
+                      />
+                      {status}
+                    </span>
+                  ))}
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="size-2 rounded-full border border-border"
+                      aria-hidden
+                    />
+                    No record
+                  </span>
+                </div>
+              </div>
+
+              {/* Distribution — scoped to the selected month + class */}
+              <div className="border-t pt-5">
+                <h3 className="mb-3 text-sm font-semibold">
+                  Distribution — {format(selectedMonth, "MMMM yyyy")}
+                </h3>
+                {monthlyStats.total > 0 ? (
+                  <div className="flex flex-col items-center gap-6 sm:flex-row">
+                    <ResponsiveContainer
+                      width="100%"
+                      height={200}
+                      className="sm:w-1/2"
+                    >
+                      <PieChart>
+                        <Pie
+                          data={distributionData}
+                          cx="50%"
+                          cy="50%"
+                          labelLine={false}
+                          label={({ percent }) =>
+                            percent > 0.05
+                              ? `${(percent * 100).toFixed(0)}%`
+                              : ""
+                          }
+                          outerRadius={65}
+                          dataKey="value"
+                        >
+                          {distributionData.map((entry, index) => (
+                            <Cell
+                              key={`cell-${index}`}
+                              fill={entry.color}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(value, name) => [
+                            `${value} days`,
+                            name,
+                          ]}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="flex w-full flex-col gap-3 sm:w-1/2">
+                      {distributionData.map((item) => (
+                        <div key={item.name} className="flex items-center gap-3">
+                          <span
+                            className="size-3 shrink-0 rounded-full"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="text-sm font-medium">
+                            {item.name}
+                          </span>
+                          <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                            {item.value} days
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No attendance records for this month and class yet.
+                  </p>
+                )}
+              </div>
+
+              {/* Overall summary */}
+              <div className="border-t pt-5">
+                <h3 className="mb-3 text-sm font-semibold">
+                  Overall attendance summary
+                </h3>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <StatTile
+                    label="Present days"
+                    value={attendanceStats.present}
+                    dot="bg-attendance-present"
+                  />
+                  <StatTile
+                    label="Absent days"
+                    value={attendanceStats.absent}
+                    dot="bg-attendance-absent"
+                  />
+                  <StatTile
+                    label="Late days"
+                    value={attendanceStats.late}
+                    dot="bg-attendance-late"
+                  />
+                  <StatTile
+                    label="Attendance rate"
+                    value={`${attendanceRate}%`}
+                    dot="bg-primary"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Fees */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wallet className="h-4 w-4 text-primary" aria-hidden />
+            Fees
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {feesError ? (
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+              <p className="flex items-center gap-2 text-sm text-destructive">
+                <AlertTriangle className="h-4 w-4" aria-hidden />
+                Couldn&apos;t load fee records.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => refetchFees()}>
+                Retry
+              </Button>
+            </div>
+          ) : enrolledClasses.length === 0 ? (
+            <p className="text-sm italic text-muted-foreground">
+              No fees to manage — this student isn&apos;t enrolled in any class
+              yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {enrolledClasses.map((cls) => {
+                const fee = fees.find((f) => f.classId === cls.id);
+                const isPaid = fee && parseFloat(fee.feePaid || "0") > 0;
+                return (
+                  <div key={cls.id} className="rounded-lg border bg-card p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h4 className="truncate text-sm font-semibold sm:text-base">
+                            {cls.name}
+                          </h4>
+                          {fee && (
+                            <Badge
+                              variant={isPaid ? "success" : "warning"}
+                              className="shrink-0"
+                            >
+                              {isPaid ? "Paid" : "Pending"}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {cls.teacher}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedFee(fee ?? null);
+                          setIsEditFeeOpen(true);
+                        }}
+                        disabled={!fee}
+                        className="w-full sm:w-auto"
+                      >
+                        <PencilIcon className="h-4 w-4" />
+                        {fee ? "Edit fee" : "Add fee"}
+                      </Button>
+                    </div>
+
+                    {fee && (
+                      <div className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
+                        <InfoField label="Fee">
+                          <span className="tabular-nums">
+                            {fee.feeToBePaid} ؋
+                          </span>
+                        </InfoField>
+                        <InfoField label="Paid">
+                          <span className="tabular-nums">
+                            {fee.feePaid || "0"} ؋
+                          </span>
+                        </InfoField>
+                        <InfoField label="Unpaid">
+                          <span className="tabular-nums">
+                            {fee.feeUnpaid || "0"} ؋
+                          </span>
+                        </InfoField>
+                        <p className="col-span-3 text-xs text-muted-foreground">
+                          Created {fee.createdAt.toLocaleDateString()}
+                          {fee.paymentDate &&
+                            ` · Paid ${fee.paymentDate.toLocaleDateString()}`}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Actions */}
+      <EditStudentModal
+        student={student}
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSuccess={() => setEditOpen(false)}
+      />
+      <EditFeeModal
+        fee={selectedFee}
+        isOpen={isEditFeeOpen}
+        onClose={() => setIsEditFeeOpen(false)}
+        onSuccess={() => {
+          setIsEditFeeOpen(false);
+          setSelectedFee(null);
+        }}
+      />
+      <DeleteConfirmationModal
+        isOpen={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+        title="Delete Student"
+        description={`Are you sure you want to delete ${student.name}? This action cannot be undone and will also remove all attendance records for this student.`}
+        isDeleting={isDeleting}
+      />
+
+      {/* Full-size profile picture */}
+      <Dialog open={viewerOpen} onOpenChange={setViewerOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{student.name} — Profile Picture</DialogTitle>
+            <DialogDescription>
+              Full-size profile picture for {student.name}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="relative h-[60vh] w-full">
+            <Image
+              src={getStudentAvatarSrc(student.avatar, student.gender) || ""}
+              alt={`${student.name} avatar`}
+              fill
+              className="rounded-lg object-contain"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,8 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Users, Search, Plus } from "lucide-react";
 import type { Student, Class, StudentClass } from "@/lib/schema";
 import AddStudentModal from "@/components/AddStudentModal";
-import StudentDetailsModal from "@/components/StudentDetailsModal";
-import EditStudentModal from "@/components/EditStudentModal";
 import { useQueryClient } from "@tanstack/react-query";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
@@ -20,9 +19,6 @@ import { getStudentAvatarSrc } from "@/lib/utils";
 
 export default function StudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
-  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const { data: students = [], isLoading: studentsLoading } = useQuery<
@@ -44,21 +40,6 @@ export default function StudentsPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
     queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
     queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
-  };
-
-  const handleStudentChange = () => {
-    queryClient.invalidateQueries({ queryKey: ["/api/students"] });
-    queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-    setSelectedStudent(null);
-  };
-
-  const handleStudentClick = (student: Student) => {
-    setSelectedStudent(student);
-    setIsDetailsModalOpen(true);
-  };
-
-  const handleEditStudent = () => {
-    setIsEditModalOpen(true);
   };
 
   // Deduplicate students by ID to prevent duplicate keys
@@ -169,10 +150,11 @@ export default function StudentsPage() {
                 <CardContent>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {classStudents.map((student) => (
-                      <div
+                      <Link
                         key={`${cls.id}-${student.id}`}
-                        className="flex items-center gap-3 rounded-lg border p-4 cursor-pointer transition-colors hover:bg-muted/50"
-                        onClick={() => handleStudentClick(student)}
+                        href={`/students/${student.id}`}
+                        aria-label={`Open ${student.name}'s profile`}
+                        className="flex items-center gap-3 rounded-lg border p-4 transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Avatar className="h-12 w-12">
                           <AvatarImage
@@ -192,7 +174,7 @@ export default function StudentsPage() {
                             {student.phone || "No phone number"}
                           </p>
                         </div>
-                      </div>
+                      </Link>
                     ))}
                   </div>
                 </CardContent>
@@ -215,24 +197,6 @@ export default function StudentsPage() {
               />
             )}
           </div>
-
-          <StudentDetailsModal
-            student={selectedStudent}
-            isOpen={isDetailsModalOpen}
-            onClose={() => setIsDetailsModalOpen(false)}
-            onEdit={handleEditStudent}
-            onStudentChange={handleStudentChange}
-          />
-
-          <EditStudentModal
-            student={selectedStudent}
-            isOpen={isEditModalOpen}
-            onClose={() => setIsEditModalOpen(false)}
-            onSuccess={() => {
-              setIsEditModalOpen(false);
-              setSelectedStudent(null);
-            }}
-          />
         </>
       )}
     </div>

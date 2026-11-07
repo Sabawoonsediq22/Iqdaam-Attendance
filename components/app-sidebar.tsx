@@ -318,7 +318,12 @@ function MenuList({
         <li key={item.title}>
           <NavLinkItem
             item={item}
-            isActive={location === item.url}
+            // Exact match plus child routes (e.g. /students/:id keeps
+            // "Students" highlighted while a profile page is open).
+            isActive={
+              location === item.url ||
+              (item.url !== "/" && location.startsWith(`${item.url}/`))
+            }
             collapsed={collapsed}
             touch={touch}
             badge={getBadge(item.title)}

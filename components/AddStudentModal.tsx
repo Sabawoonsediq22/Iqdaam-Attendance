@@ -193,7 +193,7 @@ export default function AddStudentModal({
                 render={({ field }) => (
                   <FormItem>
                     <div className="flex items-center gap-2">
-                      <FormLabel>Student ID (optional)</FormLabel>
+                      <FormLabel>Student ID</FormLabel>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Info
