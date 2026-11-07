@@ -4,6 +4,8 @@
  * NULL means "no photo" (the UI falls back to initials).
  */
 
+import { ApiError } from "@/lib/humanizeError";
+
 /** Uploads a picked/cropped image and returns its public URL. */
 export async function uploadAvatarFile(file: File): Promise<string> {
   const formData = new FormData();
@@ -16,7 +18,9 @@ export async function uploadAvatarFile(file: File): Promise<string> {
 
   if (!response.ok) {
     const error = await response.json().catch(() => null);
-    throw new Error(error?.error || "Failed to upload photo");
+    // ApiError so humanizeError shows the API's message verbatim instead of
+    // a generic fallback.
+    throw new ApiError(error?.error || "Failed to upload photo");
   }
 
   const data = await response.json();

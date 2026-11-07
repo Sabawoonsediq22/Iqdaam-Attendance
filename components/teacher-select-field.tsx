@@ -36,7 +36,7 @@ import { Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useTeachers, type TeacherWithCount } from "@/hooks/use-teachers";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import type { InsertClass, Teacher } from "@/lib/schema";
 
@@ -99,8 +99,8 @@ export function TeacherSelectField({
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to create teacher");
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to create teacher");
       }
 
       const created: Teacher = await response.json();

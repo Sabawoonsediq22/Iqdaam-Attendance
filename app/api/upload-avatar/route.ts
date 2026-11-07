@@ -10,6 +10,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
+    // Without an UploadThing token every upload fails inside the SDK — say
+    // so up front instead of a bare 500 the UI can only call "unexpected".
+    if (!process.env.UPLOADTHING_TOKEN) {
+      return NextResponse.json(
+        {
+          error:
+            "Photo upload isn't configured on this server yet (missing UPLOADTHING_TOKEN)",
+        },
+        { status: 503 }
+      );
+    }
+
     const utapi = new UTApi();
     const uploadResult = await utapi.uploadFiles([file]);
 
@@ -20,6 +32,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ url: uploadResult[0].data.url });
   } catch (error) {
     console.error("Upload error:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    // Without an UploadThing token the SDK fails on every call — say so
+    // instead of returning a bare 500 the UI can only call "unexpected".
+    if (!process.env.UPLOADTHING_TOKEN) {
+      return NextResponse.json(
+        {
+          error:
+            "Photo upload isn't configured on this server yet (missing UPLOADTHING_TOKEN)",
+        },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json(
+      { error: "Photo upload failed. Please try again." },
+      { status: 500 }
+    );
   }
 }

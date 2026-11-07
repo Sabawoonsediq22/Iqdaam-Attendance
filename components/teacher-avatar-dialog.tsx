@@ -14,7 +14,7 @@ import ImageUploader from "@/components/ImageUploader";
 import type { TeacherWithCount } from "@/hooks/use-teachers";
 import { deleteAvatarByUrl, uploadAvatarFile } from "@/lib/avatars";
 import { useQueryClient } from "@tanstack/react-query";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import { Camera, Loader2 } from "lucide-react";
 
@@ -63,8 +63,9 @@ export function TeacherAvatarDialog({
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to update photo");
+        const body = await response.json().catch(() => null);
+        // Keep the server's exact wording for the toast.
+        throw new ApiError(body?.error || "Failed to update photo");
       }
 
       // The record now points at the new photo (or none) — remove the old one.

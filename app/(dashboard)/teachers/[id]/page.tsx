@@ -16,7 +16,7 @@ import { TeacherAvatarDialog } from "@/components/teacher-avatar-dialog";
 import { useTeachers } from "@/hooks/use-teachers";
 import { daysUntilIso, formatIsoDate, getContractState } from "@/lib/dates";
 import { getInitials } from "@/lib/utils";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import type { Class } from "@/lib/schema";
 import {
@@ -108,8 +108,8 @@ export default function TeacherProfilePage() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to delete teacher");
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to delete teacher");
       }
 
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
@@ -359,23 +359,6 @@ export default function TeacherProfilePage() {
         </Card>
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <StickyNote className="h-4 w-4 text-primary" aria-hidden />
-            Notes
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {teacher.notes ? (
-            <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-              {teacher.notes}
-            </p>
-          ) : (
-            <p className="text-sm italic text-muted-foreground">No notes yet.</p>
-          )}
-        </CardContent>
-      </Card>
 
       {/* Classes taught */}
       <Card>
@@ -420,6 +403,25 @@ export default function TeacherProfilePage() {
                 </li>
               ))}
             </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Notes */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <StickyNote className="h-4 w-4 text-primary" aria-hidden />
+            Notes
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {teacher.notes ? (
+            <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+              {teacher.notes}
+            </p>
+          ) : (
+            <p className="text-sm italic text-muted-foreground">No notes yet.</p>
           )}
         </CardContent>
       </Card>

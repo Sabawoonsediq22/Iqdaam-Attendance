@@ -10,7 +10,7 @@ import {
 } from "@/lib/schema";
 import { count, eq, sql } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import { isUniqueViolation } from "@/lib/pg-errors";
+import { isUniqueViolation, uniqueViolationConstraint } from "@/lib/pg-errors";
 
 /** Empty optional text columns are stored as NULL (keeps the email index sane). */
 const emptyToNull = (value: string | null | undefined) =>
@@ -99,6 +99,28 @@ export async function PATCH(
       }
     }
 
+    // Emails are unique case-insensitively (teachers_email_lower_idx); check
+    // before the update so the user gets the real reason, not a generic
+    // "name already exists" / swallowed error.
+    if (data.email) {
+      const emailDupe = await db
+        .select({ id: teachers.id, name: teachers.name })
+        .from(teachers)
+        .where(
+          sql`lower(${teachers.email}) = lower(${data.email}) AND ${teachers.id} <> ${id}`
+        )
+        .limit(1);
+
+      if (emailDupe.length > 0) {
+        return NextResponse.json(
+          {
+            error: `That email address is already used by "${emailDupe[0].name}"`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const updated = await db
       .update(teachers)
       .set({ ...data, updatedAt: new Date() })
@@ -133,8 +155,13 @@ export async function PATCH(
     return NextResponse.json(updated[0]);
   } catch (error) {
     if (isUniqueViolation(error)) {
+      const constraint = uniqueViolationConstraint(error) ?? "";
       return NextResponse.json(
-        { error: "A teacher with this name already exists" },
+        {
+          error: constraint.includes("email")
+            ? "That email address is already used by another teacher"
+            : "A teacher with this name already exists",
+        },
         { status: 409 }
       );
     }

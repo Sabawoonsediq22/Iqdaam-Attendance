@@ -29,9 +29,9 @@ import type { InsertTeacher } from "@/lib/schema";
 import { todayIsoDate } from "@/lib/dates";
 import { deleteAvatarByUrl, uploadAvatarFile } from "@/lib/avatars";
 import ImageUploader from "@/components/ImageUploader";
-import type { TeacherWithCount } from "@/hooks/use-teachers";
+import { useTeachers, type TeacherWithCount } from "@/hooks/use-teachers";
 import { useQueryClient } from "@tanstack/react-query";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import { GraduationCap, Loader2 } from "lucide-react";
 
@@ -63,6 +63,8 @@ export function TeacherFormDialog({
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarTouched, setAvatarTouched] = useState(false);
   const queryClient = useQueryClient();
+  // Cached roster used for the duplicate name/email checks on submit.
+  const { data: teachers = [], isLoading: rosterLoading } = useTeachers();
 
   const open = controlledOpen ?? internalOpen;
   const setOpen = (value: boolean) => {
@@ -119,6 +121,42 @@ export function TeacherFormDialog({
       return;
     }
 
+    // Duplicate name/email are unique at the DB level; checking them here
+    // turns a would-be 409 toast into a field-level error (the roster is
+    // already cached — no extra request). Skipped while it is still loading;
+    // the API answers those cases too.
+    if (!rosterLoading) {
+      const myId = teacher?.id;
+      const nameClash = teachers.find(
+        (item) =>
+          item.id !== myId &&
+          item.name.trim().toLowerCase() === data.name.trim().toLowerCase()
+      );
+      if (nameClash) {
+        form.setError("name", {
+          type: "manual",
+          message: `A teacher named "${nameClash.name}" already exists`,
+        });
+        return;
+      }
+
+      const email = (data.email ?? "").trim().toLowerCase();
+      if (email) {
+        const emailClash = teachers.find(
+          (item) =>
+            item.id !== myId &&
+            (item.email ?? "").trim().toLowerCase() === email
+        );
+        if (emailClash) {
+          form.setError("email", {
+            type: "manual",
+            message: `This email is already used by "${emailClash.name}"`,
+          });
+          return;
+        }
+      }
+    }
+
     setIsSubmitting(true);
     try {
       let avatarUrl: string | null = null;
@@ -140,8 +178,10 @@ export function TeacherFormDialog({
       );
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to save teacher");
+        const body = await response.json().catch(() => null);
+        // ApiError keeps the server's own wording for the toast — generic
+        // fallbacks (and class-specific copy) would hide the real reason.
+        throw new ApiError(body?.error || "Failed to save teacher");
       }
 
       // The record now points at the new photo — clean up the old one

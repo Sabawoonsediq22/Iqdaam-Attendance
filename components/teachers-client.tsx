@@ -37,7 +37,7 @@ import { TeacherFormDialog } from "@/components/teacher-form-dialog";
 import { daysUntilIso, getContractState } from "@/lib/dates";
 import { getInitials } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import {
   GraduationCap,
@@ -134,44 +134,48 @@ function TeacherCard({
         className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${teacher.name}'s profile`}
       >
-        <Card className="h-full transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
-          <CardContent className="flex flex-col items-center gap-3 px-4 py-6 text-center">
-            <Avatar className="h-16 w-16 ring-2 ring-border">
+        <Card className="h-full transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md py-3">
+          <CardContent className="flex items-center gap-4 px-4 py-4">
+            <Avatar className="h-12 w-12 shrink-0 ring-2 ring-border">
               <AvatarImage src={teacher.avatar ?? undefined} alt={teacher.name} />
-              <AvatarFallback className="bg-primary/10 text-base font-semibold text-primary">
+              <AvatarFallback className="bg-primary/10 text-sm font-semibold text-primary">
                 {getInitials(teacher.name)}
               </AvatarFallback>
             </Avatar>
 
-            <p className="w-full truncate text-base font-semibold leading-tight">
-              {teacher.name}
-            </p>
+            {/* Right of the photo: name on top, badges under it. The right
+                padding keeps both clear of the floating actions menu. */}
+            <div className="min-w-0 flex-1 pr-7">
+              <p className="truncate text-sm font-semibold leading-tight sm:text-base">
+                {teacher.name}
+              </p>
 
-            <div className="flex flex-wrap justify-center gap-1.5">
-              <Badge variant={teacher.isActive ? "success" : "secondary"}>
-                {teacher.isActive ? "Active" : "Inactive"}
-              </Badge>
-              {contractState === "expired" && (
-                <Badge variant="danger">
-                  <AlertTriangle className="mr-1 h-3 w-3" />
-                  Contract expired
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <Badge variant={teacher.isActive ? "success" : "secondary"}>
+                  {teacher.isActive ? "Active" : "Inactive"}
                 </Badge>
-              )}
-              {contractState === "expiring" && (
-                <Badge variant="warning">
-                  <AlertTriangle className="mr-1 h-3 w-3" />
-                  {contractDays === 0
-                    ? "Contract expires today"
-                    : `Expires in ${contractDays} day${
-                        contractDays === 1 ? "" : "s"
-                      }`}
+                {contractState === "expired" && (
+                  <Badge variant="danger">
+                    <AlertTriangle className="mr-1 h-3 w-3" />
+                    Contract expired
+                  </Badge>
+                )}
+                {contractState === "expiring" && (
+                  <Badge variant="warning">
+                    <AlertTriangle className="mr-1 h-3 w-3" />
+                    {contractDays === 0
+                      ? "Contract expires today"
+                      : `Expires in ${contractDays} day${
+                          contractDays === 1 ? "" : "s"
+                        }`}
+                  </Badge>
+                )}
+                <Badge variant="outline">
+                  <BookOpen className="mr-1 h-3 w-3" />
+                  {teacher.classCount} class
+                  {teacher.classCount !== 1 ? "es" : ""}
                 </Badge>
-              )}
-              <Badge variant="outline">
-                <BookOpen className="mr-1 h-3 w-3" />
-                {teacher.classCount} class
-                {teacher.classCount !== 1 ? "es" : ""}
-              </Badge>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -292,8 +296,8 @@ export default function TeachersClient() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to update teacher status");
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to update teacher status");
       }
 
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
@@ -321,8 +325,8 @@ export default function TeachersClient() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to delete teacher");
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to delete teacher");
       }
 
       queryClient.invalidateQueries({ queryKey: ["/api/teachers"] });
@@ -358,7 +362,7 @@ export default function TeachersClient() {
   const addButton = (
     <TeacherFormDialog
       trigger={
-        <Button className="sm:w-auto">
+        <Button className="sm:w-auto w-full">
           <Plus />
           Add Teacher
         </Button>
@@ -456,7 +460,7 @@ export default function TeachersClient() {
           }
         />
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredTeachers.map((teacher) => (
             <TeacherCard
               key={teacher.id}
