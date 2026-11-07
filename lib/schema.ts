@@ -136,7 +136,7 @@ export const students = pgTable("students", {
   id: varchar("id")
     .primaryKey()
     .default(sql`gen_random_uuid()`),
-  studentId: text("student_id"),
+  studentId: text("student_id").unique(),
   name: text("name").notNull(),
   fatherName: text("father_name").notNull(),
   phone: text("phone"),

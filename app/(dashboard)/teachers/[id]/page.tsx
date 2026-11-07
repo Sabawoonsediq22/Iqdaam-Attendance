@@ -22,7 +22,6 @@ import { toast } from "sonner";
 import type { Class } from "@/lib/schema";
 import {
   ArrowLeft,
-  BookOpen,
   CalendarClock,
   CalendarDays,
   Camera,
@@ -182,7 +181,7 @@ export default function TeacherProfilePage() {
       <Card className="overflow-hidden">
         <div
           aria-hidden
-          className="h-20 bg-gradient-to-r from-primary/25 via-primary/10 to-transparent"
+          className="h-20 bg-linear-to-r from-primary/25 via-primary/10 to-transparent"
         />
         <CardContent className="-mt-12 pb-6">
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
@@ -237,7 +236,6 @@ export default function TeacherProfilePage() {
                   </Badge>
                 )}
                 <Badge variant="outline">
-                  <BookOpen className="mr-1 h-3 w-3" />
                   {teacher.classCount} class
                   {teacher.classCount !== 1 ? "es" : ""}
                 </Badge>
@@ -341,7 +339,6 @@ export default function TeacherProfilePage() {
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
-            <BookOpen className="h-4 w-4 text-primary" aria-hidden />
             Classes taught
           </CardTitle>
           <Badge variant="outline">
@@ -385,7 +382,8 @@ export default function TeacherProfilePage() {
       </Card>
 
       {/* Notes */}
-      <Card>
+      {teacher.notes && (
+        <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <StickyNote className="h-4 w-4 text-primary" aria-hidden />
@@ -393,15 +391,12 @@ export default function TeacherProfilePage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {teacher.notes ? (
             <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
               {teacher.notes}
             </p>
-          ) : (
-            <p className="text-sm italic text-muted-foreground">No notes yet.</p>
-          )}
         </CardContent>
       </Card>
+      )}
 
       <TeacherFormDialog
         teacher={teacher}

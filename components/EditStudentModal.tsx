@@ -198,14 +198,23 @@ export default function EditStudentModal({
               name="studentId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Student ID (optional)</FormLabel>
+                  <FormLabel>Student ID</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder="Enter student ID"
+                      placeholder="Will be assigned automatically when you save"
                       {...field}
                       value={field.value || ""}
+                      disabled
+                      aria-describedby="edit-student-id-help"
                     />
                   </FormControl>
+                  <p
+                    id="edit-student-id-help"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Assigned by the system in the format STU-XXXXXX — read-only
+                    and never changed.
+                  </p>
                   <FormMessage />
                 </FormItem>
               )}

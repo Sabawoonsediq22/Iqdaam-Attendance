@@ -3,7 +3,10 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { students, studentClasses, classes, fees } from "@/lib/schema";
 import { insertStudentWithClassSchema } from "@/lib/schema";
+import type { Student } from "@/lib/schema";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { nextAvailableStudentId } from "@/lib/student-id";
+import { uniqueViolationConstraint } from "@/lib/pg-errors";
 import { eq } from "drizzle-orm";
 
 export async function GET(request: NextRequest) {
@@ -82,11 +85,22 @@ export async function POST(request: NextRequest) {
     }
     const { classId, ...studentData } = result.data;
 
-    // Create the student
-    const newStudent = await db
-      .insert(students)
-      .values(studentData)
-      .returning();
+    // Student IDs are assigned by the system (the form field is read-only),
+    // so whatever came in is replaced with a fresh `STU-XXXXXX` value. If the
+    // unique constraint ever trips (two inserts racing on the same random
+    // suffix — practically impossible), retry with another ID instead of
+    // failing the save.
+    let newStudent: Student[] = [];
+    for (let attempt = 0; attempt < 3 && newStudent.length === 0; attempt++) {
+      studentData.studentId = await nextAvailableStudentId();
+      try {
+        newStudent = await db.insert(students).values(studentData).returning();
+      } catch (error) {
+        const collidedOnId =
+          uniqueViolationConstraint(error)?.includes("student_id") ?? false;
+        if (!collidedOnId) throw error;
+      }
+    }
 
     if (newStudent.length === 0) {
       return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { nextAvailableStudentId } from "@/lib/student-id";
 import { UTApi } from "uploadthing/server";
 import { db } from "@/lib/db";
 import { students } from "@/lib/schema";
@@ -45,7 +46,17 @@ export async function PATCH(
     if (!existingStudent) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
-    const updated = await storage.updateStudent(id, body);
+
+    // The student ID is owned by the system: an edit can never change it.
+    // Students created before IDs were auto-generated (blank value) get one
+    // assigned on their next update instead of keeping an empty ID.
+    const updates = { ...body };
+    delete updates.studentId;
+    if (!existingStudent.studentId?.trim()) {
+      updates.studentId = await nextAvailableStudentId();
+    }
+
+    const updated = await storage.updateStudent(id, updates);
     if (!updated) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }

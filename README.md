@@ -31,7 +31,7 @@ A modern, full-featured student attendance tracking system built with Next.js, T
 ## ✨ Features
 
 ### 📊 Core Functionality
-- **Student Management**: Comprehensive student profiles with photos, contact details, and class assignments. Cards are real links that open a full student profile page (contact, student info, enrolled classes, monthly attendance calendar with distribution and rate, and per-class fee management) with edit and delete actions
+- **Student Management**: Comprehensive student profiles with photos, contact details, and class assignments. Every student gets a system-generated, read-only Student ID (unique, human-readable `STU-XXXXXX` with no look-alike characters) instead of a manually typed value. Cards are real links that open a full student profile page (contact, student info, enrolled classes, monthly attendance calendar with distribution and rate, and per-class fee management) with edit and delete actions
 - **Class Management**: Create and organize classes with detailed information and student lists
 - **Teacher Management**: Registered teacher records with profile photos (upload or capture), contact details, joining date, years of experience, contract expiry date (with expired/expiring-soon badges and a contract filter), and active/inactive status. Cards stay minimal (photo, name, badges) and open a full teacher profile page with contact, employment, notes and the classes they teach; teachers are selected on classes via a searchable dropdown instead of free-typed names
 - **Real-time Attendance Tracking**: Mark attendance with Present, Absent, and Late statuses using webcam or manual entry

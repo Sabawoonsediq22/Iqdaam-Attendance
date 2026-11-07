@@ -1,0 +1,1 @@
+ALTER TABLE "students" ADD CONSTRAINT "students_student_id_unique" UNIQUE("student_id");

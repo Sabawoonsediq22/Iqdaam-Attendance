@@ -55,7 +55,6 @@ import {
   PencilIcon,
   Trash2,
   MoreVertical,
-  BookOpen,
   Loader2,
 } from "lucide-react";
 
@@ -267,7 +266,6 @@ function ProgramCard({
               <p className="truncate text-lg font-semibold">{program.name}</p>
               <div className="mt-1">
                 <Badge variant="outline">
-                  <BookOpen className="mr-1 h-3 w-3" />
                   {program.classCount} class
                   {program.classCount !== 1 ? "es" : ""}
                 </Badge>

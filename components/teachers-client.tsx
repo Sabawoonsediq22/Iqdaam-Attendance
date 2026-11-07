@@ -45,7 +45,6 @@ import {
   PencilIcon,
   Trash2,
   MoreVertical,
-  BookOpen,
   UserCheck,
   UserX,
   Search,
@@ -171,7 +170,6 @@ function TeacherCard({
                   </Badge>
                 )}
                 <Badge variant="outline">
-                  <BookOpen className="mr-1 h-3 w-3" />
                   {teacher.classCount} class
                   {teacher.classCount !== 1 ? "es" : ""}
                 </Badge>
