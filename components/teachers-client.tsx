@@ -136,7 +136,33 @@ function TeacherCard({
         className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${teacher.name}'s profile`}
       >
-        <Card className="h-full transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md py-3">
+        <Card className={`relative h-full transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md pt-4 ${contractState === "expired" && "border border-red-200 bg-red-50"}`}>
+          {/* Contract flag pinned to the top-left corner border, so expiry
+              status reads at a glance without crowding the name row (and
+              clear of the actions menu in the opposite corner). Inside the
+              card, so it lifts with it and a click still opens the profile. */}
+          {contractState === "expired" && (
+            <Badge
+              variant="danger"
+              className="absolute left-2 -top-4 z-10 shadow-xs"
+            >
+              <AlertTriangle className="mr-1 h-3 w-3" />
+              Contract expired
+            </Badge>
+          )}
+          {contractState === "expiring" && (
+            <Badge
+              variant="warning"
+              className="absolute left-2 -top-4 z-10 shadow-xs"
+            >
+              <AlertTriangle className="mr-1 h-3 w-3" />
+              {contractDays === 0
+                ? "Contract expires today"
+                : `Expires in ${contractDays} day${
+                    contractDays === 1 ? "" : "s"
+                  }`}
+            </Badge>
+          )}
           <CardContent className="flex items-center gap-4 px-4 py-4">
             <Avatar className="h-12 w-12 shrink-0 ring-2 ring-border">
               <AvatarImage src={teacher.avatar ?? undefined} alt={teacher.name} />
@@ -156,22 +182,6 @@ function TeacherCard({
                 <Badge variant={teacher.isActive ? "success" : "secondary"}>
                   {teacher.isActive ? "Active" : "Inactive"}
                 </Badge>
-                {contractState === "expired" && (
-                  <Badge variant="danger">
-                    <AlertTriangle className="mr-1 h-3 w-3" />
-                    Contract expired
-                  </Badge>
-                )}
-                {contractState === "expiring" && (
-                  <Badge variant="warning">
-                    <AlertTriangle className="mr-1 h-3 w-3" />
-                    {contractDays === 0
-                      ? "Contract expires today"
-                      : `Expires in ${contractDays} day${
-                          contractDays === 1 ? "" : "s"
-                        }`}
-                  </Badge>
-                )}
                 <Badge variant="outline">
                   {teacher.classCount} class
                   {teacher.classCount !== 1 ? "es" : ""}

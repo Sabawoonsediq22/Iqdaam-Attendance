@@ -6,17 +6,208 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Users, Search, Plus } from "lucide-react";
+import { Users, Search, Plus, MoreVertical, PencilIcon, Trash2 } from "lucide-react";
 import type { Student, Class, StudentClass } from "@/lib/schema";
 import AddStudentModal from "@/components/AddStudentModal";
+import EditStudentModal from "@/components/EditStudentModal";
+import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { useQueryClient } from "@tanstack/react-query";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/filters/search-input";
-import { getStudentAvatarSrc } from "@/lib/utils";
+import { getInitials, getStudentAvatarSrc } from "@/lib/utils";
 import { useOriginParam } from "@/hooks/use-origin";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerTrigger,
+} from "@/components/ui/drawer";
+
+/**
+ * One student in the class grid. The card itself is the link to the profile;
+ * the actions menu floats above it — exactly like the teacher cards — so
+ * opening the menu never navigates, and the text keeps right padding clear of
+ * the button.
+ */
+function StudentCard({
+  student,
+  origin,
+}: {
+  student: Student;
+  origin: string;
+}) {
+  const isMobile = useIsMobile();
+  const queryClient = useQueryClient();
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const openEdit = () => {
+    setDrawerOpen(false);
+    setEditOpen(true);
+  };
+
+  const openDelete = () => {
+    setDrawerOpen(false);
+    setDeleteOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/students/${student.id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new ApiError(body?.error || "Failed to delete student");
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ["/api/students"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["/api/student-classes"],
+      });
+      await queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["/api/notifications/unread"],
+      });
+
+      toast.success("Student deleted successfully");
+      setDeleteOpen(false);
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // Drawer version of the menu (small screens), mirroring the teacher cards.
+  const actions = (
+    <>
+      <Button
+        variant="ghost"
+        className="w-full justify-start"
+        onClick={openEdit}
+      >
+        <PencilIcon className="mr-2 h-4 w-4" />
+        Edit Student
+      </Button>
+      <Button
+        variant="ghost"
+        className="w-full justify-start text-destructive"
+        onClick={openDelete}
+      >
+        <Trash2 className="mr-2 h-4 w-4" />
+        Delete Student
+      </Button>
+    </>
+  );
+
+  return (
+    <div className="group relative">
+      <Link
+        href={`/students/${student.id}${origin}`}
+        aria-label={`Open ${student.name}'s profile`}
+        className="flex items-center gap-3 rounded-lg border p-4 outline-none transition-all duration-200 hover:border-primary/40 hover:bg-muted/50 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring group-hover:-translate-y-0.5"
+      >
+        <Avatar className="h-12 w-12 shrink-0">
+          <AvatarImage
+            src={getStudentAvatarSrc(student.avatar, student.gender)}
+            alt={student.name}
+          />
+          <AvatarFallback>{getInitials(student.name)}</AvatarFallback>
+        </Avatar>
+        <div className="min-w-0 flex-1 pr-7">
+          <p className="truncate font-medium">{student.name}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {student.fatherName}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">
+            {student.phone || "No phone number"}
+          </p>
+        </div>
+      </Link>
+
+      {/* Actions float above the link so a click never navigates. */}
+      <div className="absolute right-2 top-2">
+        {isMobile ? (
+          <Drawer open={drawerOpen} onOpenChange={setDrawerOpen}>
+            <DrawerTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Student actions">
+                <MoreVertical />
+              </Button>
+            </DrawerTrigger>
+            <DrawerContent className="max-h-[90vh]">
+              <DrawerHeader>
+                <DrawerTitle>Actions</DrawerTitle>
+              </DrawerHeader>
+              <div className="space-y-2 p-4">{actions}</div>
+            </DrawerContent>
+          </Drawer>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Student actions">
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={openEdit}
+                className="cursor-pointer"
+              >
+                <PencilIcon className="mr-2 h-4 w-4" />
+                Edit Student
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
+                onClick={openDelete}
+                className="cursor-pointer text-destructive focus:text-destructive"
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Delete Student
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+
+      {/* Edit + delete live with the card so any trigger can open them */}
+      <EditStudentModal
+        student={student}
+        isOpen={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSuccess={() => setEditOpen(false)}
+      />
+      <DeleteConfirmationModal
+        isOpen={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={confirmDelete}
+        title="Delete Student"
+        description={`Are you sure you want to delete ${student.name}? This action cannot be undone and will also remove all attendance records for this student.`}
+        isDeleting={isDeleting}
+      />
+    </div>
+  );
+}
 
 export default function StudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -70,15 +261,6 @@ export default function StudentsPage() {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const unusedVariable = getClassName;
-
-  const getInitials = (name: string) => {
-    return name
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2);
-  };
 
   const studentsByClass = classes
     .map((cls) => {
@@ -153,31 +335,11 @@ export default function StudentsPage() {
                 <CardContent>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {classStudents.map((student) => (
-                      <Link
+                      <StudentCard
                         key={`${cls.id}-${student.id}`}
-                        href={`/students/${student.id}${origin}`}
-                        aria-label={`Open ${student.name}'s profile`}
-                        className="flex items-center gap-3 rounded-lg border p-4 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring transition-all duration-200 group-hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-                      >
-                        <Avatar className="h-12 w-12">
-                          <AvatarImage
-                            src={getStudentAvatarSrc(student.avatar, student.gender)}
-                            alt={student.name}
-                          />
-                          <AvatarFallback>
-                            {getInitials(student.name)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium truncate">{student.name}</p>
-                          <p className="text-sm text-muted-foreground truncate">
-                            {student.fatherName}
-                          </p>
-                          <p className="text-xs text-muted-foreground truncate">
-                            {student.phone || "No phone number"}
-                          </p>
-                        </div>
-                      </Link>
+                        student={student}
+                        origin={origin}
+                      />
                     ))}
                   </div>
                 </CardContent>

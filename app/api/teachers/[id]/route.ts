@@ -11,6 +11,8 @@ import {
 import { count, eq, sql } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { isUniqueViolation, uniqueViolationConstraint } from "@/lib/pg-errors";
+import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
+import { formatIsoDate, getContractState } from "@/lib/dates";
 
 /** Empty optional text columns are stored as NULL (keeps the email index sane). */
 const emptyToNull = (value: string | null | undefined) =>
@@ -79,6 +81,29 @@ export async function PATCH(
     );
     if (contractIssue) {
       return NextResponse.json({ error: contractIssue }, { status: 400 });
+    }
+
+    // Expired contracts are deactivated automatically (roster sweep), so
+    // activating one would be silently undone — say so instead of accepting
+    // a change that can't stick. Extending the date in the same request
+    // clears the guard, which is the intended "renew then activate" flow.
+    const mergedExpiry =
+      "contractExpiryDate" in data
+        ? data.contractExpiryDate
+        : existing[0].contractExpiryDate;
+    if (
+      data.isActive === true &&
+      mergedExpiry &&
+      getContractState(mergedExpiry) === "expired"
+    ) {
+      return NextResponse.json(
+        {
+          error: `"${existing[0].name}"'s contract expired on ${formatIsoDate(
+            mergedExpiry
+          )} — extend the expiry date before activating the teacher.`,
+        },
+        { status: 400 }
+      );
     }
 
     // Friendly duplicate check (excluding this teacher).
@@ -222,6 +247,9 @@ export async function DELETE(
     }
 
     await db.delete(teachers).where(eq(teachers.id, id));
+
+    // Row is gone; drop the photo from UploadThing too (best-effort, logged).
+    await deleteAvatarFromStorage(existing[0].avatar);
 
     // Create notification
     try {

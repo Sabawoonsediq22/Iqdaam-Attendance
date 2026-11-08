@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
-import { UTApi } from "uploadthing/server";
+import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
 import { db } from "@/lib/db";
 import { students } from "@/lib/schema";
 import { eq } from "drizzle-orm";
@@ -111,24 +111,12 @@ export async function DELETE(
 
     const studentData = student[0];
 
-    // If the student has an avatarUrl, delete the avatar from UploadThing
-    if (studentData.avatar) {
-      try {
-        const utapi = new UTApi();
-        // Extract file key from UploadThing URL
-        const urlParts = studentData.avatar.split("/");
-        const fileKey = urlParts[urlParts.length - 1];
-        if (fileKey) {
-          await utapi.deleteFiles([fileKey]);
-        }
-      } catch (error) {
-        console.error("Failed to delete avatar from UploadThing:", error);
-        // Continue with deletion even if avatar deletion fails
-      }
-    }
-
-    // Delete the student record from the database
+    // Delete the student record from the database first: a failed photo
+    // cleanup must never leave a half-deleted record behind.
     await db.delete(students).where(eq(students.id, id));
+
+    // Then drop their photo from UploadThing (best-effort; already logged).
+    await deleteAvatarFromStorage(studentData.avatar);
 
     // Create notification
     try {

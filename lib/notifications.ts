@@ -182,6 +182,15 @@ export const notificationTemplates = {
     action: "deleted",
   }),
 
+  // Fired by the contract-expiry sweep (no actor — the system did it).
+  teacherContractExpired: (teacherName: string) => ({
+    title: "Teacher Deactivated",
+    message: `Contract for **${teacherName}** has expired — the teacher was deactivated automatically.`,
+    type: "warning" as const,
+    entityType: "teacher" as const,
+    action: "deactivated",
+  }),
+
   studentAdded: (
     studentName: string,
     className: string,

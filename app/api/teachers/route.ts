@@ -12,6 +12,7 @@ import {
 import { asc, count, eq, sql } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { isUniqueViolation, uniqueViolationConstraint } from "@/lib/pg-errors";
+import { deactivateExpiredTeachers } from "@/lib/teachers";
 
 /** Empty optional text columns are stored as NULL (keeps the email index sane). */
 const emptyToNull = (value: string | null | undefined) =>
@@ -31,6 +32,10 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // Every roster read doubles as a contract-expiry sweep: teachers whose
+    // contract has finished are deactivated (and notified) before listing.
+    await deactivateExpiredTeachers();
 
     const result = await db
       .select({

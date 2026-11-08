@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { cleanupOldNotifications } from "@/lib/cleanup";
+import { deactivateExpiredTeachers } from "@/lib/teachers";
 
 // API route for Vercel Cron to cleanup old notifications
 export async function GET() {
   try {
     console.log("Running daily notification cleanup via Vercel Cron...");
     await cleanupOldNotifications();
+    // Safety net for the roster-read sweep: even with no page traffic, an
+    // expired contract still ends in deactivation within a day.
+    await deactivateExpiredTeachers();
     return NextResponse.json({
       success: true,
       message: "Notification cleanup completed successfully",
