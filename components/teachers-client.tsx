@@ -32,6 +32,7 @@ import { Loader } from "@/components/loader";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { SearchInput } from "@/components/filters/search-input";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useOriginParam } from "@/hooks/use-origin";
 import { useTeachers, type TeacherWithCount } from "@/hooks/use-teachers";
 import { TeacherFormDialog } from "@/components/teacher-form-dialog";
 import { daysUntilIso, getContractState } from "@/lib/dates";
@@ -71,6 +72,8 @@ function TeacherCard({
   const isMobile = useIsMobile();
   const [editOpen, setEditOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Cards open the profile page; recorded so its back button returns here.
+  const origin = useOriginParam();
 
   const openEdit = () => {
     setDrawerOpen(false);
@@ -129,7 +132,7 @@ function TeacherCard({
   return (
     <div className="group relative">
       <Link
-        href={`/teachers/${teacher.id}`}
+        href={`/teachers/${teacher.id}${origin}`}
         className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Open ${teacher.name}'s profile`}
       >

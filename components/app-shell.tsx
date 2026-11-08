@@ -21,6 +21,10 @@ function PageTitle() {
         return "Dashboard";
       case "/classes":
         return "Classes";
+      case "/programs":
+        return "Programs";
+      case "/teachers":
+        return "Teachers";
       case "/attendance":
         return "Attendance";
       case "/students":

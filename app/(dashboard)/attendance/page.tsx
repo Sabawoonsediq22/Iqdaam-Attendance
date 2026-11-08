@@ -25,6 +25,7 @@ import {
 import type { Class, Student, Attendance } from "@/lib/schema";
 import AttendanceClassSelector from "@/components/AttendanceClassSelector";
 import Link from "next/link";
+import { useOriginParam } from "@/hooks/use-origin";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +56,8 @@ function AttendancePageContent() {
 
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  // Keeps ?classId= so returning to this page restores the selected class.
+  const origin = useOriginParam(searchParams.toString());
 
   const { data: allClasses = [] } = useQuery<Class[]>({
     queryKey: ["/api/classes"],
@@ -395,7 +398,7 @@ function AttendancePageContent() {
                       >
                         {/* Student Avatar — opens the profile page */}
                         <Link
-                          href={`/students/${student.id}`}
+                          href={`/students/${student.id}${origin}`}
                           aria-label={`Open ${student.name}'s profile`}
                           className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
@@ -414,7 +417,7 @@ function AttendancePageContent() {
                         <div className="flex-1 min-w-0">
                           <h3 className="text-sm font-semibold leading-tight truncate">
                             <Link
-                              href={`/students/${student.id}`}
+                              href={`/students/${student.id}${origin}`}
                               className="outline-none transition-colors hover:text-primary focus-visible:underline"
                             >
                               {student.name}

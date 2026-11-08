@@ -76,6 +76,8 @@ import AddStudentModal from "./AddStudentModal";
 import DeleteConfirmationModal from "./DeleteConfirmationModal";
 import { Loader } from "./loader";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useOriginParam } from "@/hooks/use-origin";
 import { useSession } from "next-auth/react";
 import OfflineIndicator from "./OfflineIndicator";
 import { toast } from "sonner";
@@ -175,6 +177,8 @@ function ViewStudentsModal({
   onAction?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Rows open the profile page; recorded so its back button returns here.
+  const origin = useOriginParam();
   const enrolledStudents = useMemo(() => {
     const filtered = students.filter(student =>
       studentClasses.some(sc => sc.studentId === student.id && sc.classId === cls.id)
@@ -241,7 +245,12 @@ function ViewStudentsModal({
           {enrolledStudents.length > 0 ? (
             <div className="space-y-3">
               {enrolledStudents.map((student) => (
-                <div key={student.id} className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
+                <Link
+                  key={student.id}
+                  href={`/students/${student.id}${origin}`}
+                  aria-label={`Open ${student.name}'s profile`}
+                  className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
                     <User className="h-5 w-5 text-primary" />
                   </div>
@@ -254,7 +263,7 @@ function ViewStudentsModal({
                       <p className="text-xs text-muted-foreground">{student.phone}</p>
                     )}
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           ) : (
@@ -285,6 +294,8 @@ function ViewDetailsModal({
   onAction?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // The teacher's name opens their profile; recorded for its back button.
+  const origin = useOriginParam();
   const studentCount = (studentClasses || []).filter(
     (sc) => sc.classId === cls.id
   ).length;
@@ -347,7 +358,18 @@ function ViewDetailsModal({
                   <p className="text-sm font-medium text-muted-foreground">
                     Teacher
                   </p>
-                  <p className="text-sm font-semibold">{cls.teacher}</p>
+                  <p className="text-sm font-semibold">
+                    {cls.teacherId ? (
+                      <Link
+                        href={`/teachers/${cls.teacherId}${origin}`}
+                        className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                      >
+                        {cls.teacher}
+                      </Link>
+                    ) : (
+                      cls.teacher
+                    )}
+                  </p>
                 </div>
               </div>
 
@@ -776,6 +798,8 @@ function ClassCard({
   students: Student[];
 }) {
   const router = useRouter();
+  // The teacher's name opens their profile; recorded for its back button.
+  const origin = useOriginParam();
   const studentCount = (studentClasses || []).filter(
     (sc) => sc.classId === cls.id
   ).length;
@@ -903,7 +927,18 @@ function ClassCard({
             <p className="text-xs font-medium text-muted-foreground">
               Teacher
             </p>
-            <p className="mt-0.5 truncate text-sm font-semibold">{cls.teacher}</p>
+            <p className="mt-0.5 truncate text-sm font-semibold">
+              {cls.teacherId ? (
+                <Link
+                  href={`/teachers/${cls.teacherId}${origin}`}
+                  className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                >
+                  {cls.teacher}
+                </Link>
+              ) : (
+                cls.teacher
+              )}
+            </p>
           </div>
 
           <div className="rounded-lg border bg-muted/40 p-3">

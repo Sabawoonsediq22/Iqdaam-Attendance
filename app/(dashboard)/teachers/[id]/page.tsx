@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,10 @@ import { useTeachers } from "@/hooks/use-teachers";
 import { daysUntilIso, formatIsoDate, getContractState } from "@/lib/dates";
 import { getInitials } from "@/lib/utils";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
+import {
+  backLabelFor,
+  resolveBackHref,
+} from "@/hooks/use-origin";
 import { toast } from "sonner";
 import type { Class } from "@/lib/schema";
 import {
@@ -36,6 +40,8 @@ import {
   Trash2,
   AlertTriangle,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import Image from "next/image";
 
 /** Values a profile field may not have — shown in a muted italic. */
 const placeholder = (
@@ -46,6 +52,12 @@ export default function TeacherProfilePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  // Where this profile was opened from (list, class card, …) — the back button
+  // returns there instead of always landing on the teachers list.
+  const searchParams = useSearchParams();
+  const backHref = resolveBackHref(searchParams, "/teachers");
+  const backLabel = backLabelFor(searchParams, "Back to Teachers");
 
   const {
     data: teachers = [],
@@ -66,6 +78,7 @@ export default function TeacherProfilePage() {
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   const teacher = teachers.find((item) => item.id === id);
   const teacherClasses = classes.filter((cls) => cls.teacherId === id);
@@ -120,11 +133,11 @@ export default function TeacherProfilePage() {
 
   const backButton = (
     <Link
-      href="/teachers"
+      href={backHref}
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
     >
       <ArrowLeft className="h-4 w-4" />
-      Back to Teachers
+      {backLabel}
     </Link>
   );
 
@@ -186,15 +199,23 @@ export default function TeacherProfilePage() {
         <CardContent className="-mt-12 pb-6">
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
             <div className="relative">
-              <Avatar className="h-24 w-24 ring-4 ring-background shadow-lg">
-                <AvatarImage
-                  src={teacher.avatar ?? undefined}
-                  alt={teacher.name}
-                />
-                <AvatarFallback className="bg-primary/15 text-2xl font-bold text-primary">
+              <button
+                type="button"
+                onClick={() => setViewerOpen(true)}
+                aria-label={`View ${teacher.name}'s profile picture`}
+                title="View profile picture"
+                className="cursor-zoom-in rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Avatar className="h-24 w-24 ring-4 ring-background shadow-lg">
+                  <AvatarImage
+                    src={teacher.avatar ?? undefined}
+                    alt={teacher.name}
+                  />
+                  <AvatarFallback className="bg-primary/15 text-2xl font-bold text-primary">
                   {getInitials(teacher.name)}
-                </AvatarFallback>
-              </Avatar>
+                  </AvatarFallback>
+                </Avatar>
+              </button>
               <button
                 type="button"
                 onClick={() => setAvatarOpen(true)}
@@ -416,6 +437,26 @@ export default function TeacherProfilePage() {
         description={`Are you sure you want to delete "${teacher.name}"? This cannot be undone.`}
         isDeleting={isDeleting}
       />
+
+      {/* Full-size profile picture */}
+          <Dialog open={viewerOpen} onOpenChange={setViewerOpen}>
+            <DialogContent className="sm:max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Teacher {teacher.name} — Profile Picture</DialogTitle>
+                <DialogDescription>
+                  Full-size profile picture for teacher {teacher.name}.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="relative h-[60vh] w-full">
+                <Image
+                  src={teacher.avatar || ""}
+                  alt={`${teacher.name} avatar`}
+                  fill
+                  className="rounded-lg object-contain"
+                />
+              </div>
+            </DialogContent>
+          </Dialog>
     </div>
   );
 }

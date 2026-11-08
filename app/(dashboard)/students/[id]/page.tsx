@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,11 @@ import EditStudentModal from "@/components/EditStudentModal";
 import EditFeeModal from "@/components/EditFeeModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
+import {
+  backLabelFor,
+  resolveBackHref,
+  useOriginParam,
+} from "@/hooks/use-origin";
 import { toast } from "sonner";
 import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
 import type { Attendance, Class, Student, StudentClass } from "@/lib/schema";
@@ -146,6 +151,13 @@ export default function StudentProfilePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  // Where this profile was opened from — drives the back button and is passed
+  // on to the profiles linked from here (teacher names) so the chain survives.
+  const searchParams = useSearchParams();
+  const backHref = resolveBackHref(searchParams, "/students");
+  const backLabel = backLabelFor(searchParams, "Back to Students");
+  const origin = useOriginParam(searchParams.toString());
 
   const {
     data: students = [],
@@ -316,11 +328,11 @@ export default function StudentProfilePage() {
 
   const backButton = (
     <Link
-      href="/students"
+      href={backHref}
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
     >
       <ArrowLeft className="h-4 w-4" />
-      Back to Students
+      {backLabel}
     </Link>
   );
 
@@ -377,7 +389,7 @@ export default function StudentProfilePage() {
       <Card className="overflow-hidden">
         <div
           aria-hidden
-          className="h-20 bg-gradient-to-r from-primary/25 via-primary/10 to-transparent"
+          className="h-20 bg-linear-to-r from-primary/25 via-primary/10 to-transparent"
         />
         <CardContent className="-mt-12 pb-6">
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-end">
@@ -426,7 +438,6 @@ export default function StudentProfilePage() {
                   </Badge>
                 )}
                 <Badge variant="outline">
-                  <BookOpen className="mr-1 h-3 w-3" />
                   {enrolledClasses.length} class
                   {enrolledClasses.length === 1 ? "" : "es"}
                 </Badge>
@@ -529,8 +540,18 @@ export default function StudentProfilePage() {
                         {cls.name}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        Taught by {cls.teacher} · Starts{" "}
-                        {format(cls.startDate, "MMM d, yyyy")}
+                        Taught by{" "}
+                        {cls.teacherId ? (
+                          <Link
+                            href={`/teachers/${cls.teacherId}${origin}`}
+                            className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                          >
+                            {cls.teacher}
+                          </Link>
+                        ) : (
+                          cls.teacher
+                        )}{" "}
+                        · Starts {format(cls.startDate, "MMM d, yyyy")}
                       </p>
                     </div>
                     <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
@@ -827,7 +848,16 @@ export default function StudentProfilePage() {
                           )}
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {cls.teacher}
+                          {cls.teacherId ? (
+                            <Link
+                              href={`/teachers/${cls.teacherId}${origin}`}
+                              className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                            >
+                              {cls.teacher}
+                            </Link>
+                          ) : (
+                            cls.teacher
+                          )}
                         </p>
                       </div>
                       <Button

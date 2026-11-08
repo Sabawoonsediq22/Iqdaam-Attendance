@@ -16,10 +16,13 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/filters/search-input";
 import { getStudentAvatarSrc } from "@/lib/utils";
+import { useOriginParam } from "@/hooks/use-origin";
 
 export default function StudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const queryClient = useQueryClient();
+  // Cards open the profile page; recorded so its back button returns here.
+  const origin = useOriginParam();
 
   const { data: students = [], isLoading: studentsLoading } = useQuery<
     Student[]
@@ -152,9 +155,9 @@ export default function StudentsPage() {
                     {classStudents.map((student) => (
                       <Link
                         key={`${cls.id}-${student.id}`}
-                        href={`/students/${student.id}`}
+                        href={`/students/${student.id}${origin}`}
                         aria-label={`Open ${student.name}'s profile`}
-                        className="flex items-center gap-3 rounded-lg border p-4 transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                        className="flex items-center gap-3 rounded-lg border p-4 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring transition-all duration-200 group-hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
                       >
                         <Avatar className="h-12 w-12">
                           <AvatarImage

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,8 @@ import { SearchInput } from "@/components/filters/search-input";
 import EditFeeModal from "@/components/EditFeeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonthFilter } from "@/components/filters/month-filter";
+import { useOriginParam } from "@/hooks/use-origin";
+import type { Class } from "@/lib/schema";
 
 type FeeWithDetails = {
   id: string;
@@ -59,6 +62,9 @@ export default function FeesPage() {
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const queryClient = useQueryClient();
+  // Student and teacher names open their profile pages; recorded for the
+  // profile's back button.
+  const origin = useOriginParam();
 
   const { data: fees = [], isLoading } = useQuery<
     FeeApiResponse[],
@@ -80,6 +86,26 @@ export default function FeesPage() {
         createdAt: new Date(fee.createdAt),
       })),
   });
+
+  // A fee row only carries the teacher's display name, so the class list is
+  // needed to link that name to the teacher's profile (shared cache key).
+  const { data: classes = [] } = useQuery<Class[]>({
+    queryKey: ["/api/classes"],
+  });
+
+  /** The teacher's name, linked to their profile when the class knows them. */
+  const renderTeacherName = (classId: string, fallback: string) => {
+    const cls = classes.find((c) => c.id === classId);
+    if (!cls?.teacherId) return fallback;
+    return (
+      <Link
+        href={`/teachers/${cls.teacherId}${origin}`}
+        className="rounded-sm outline-none transition-colors hover:text-primary focus-visible:underline"
+      >
+        {cls.teacher}
+      </Link>
+    );
+  };
 
   const handleEditFee = (fee: FeeWithDetails) => {
     setSelectedFee(fee);
@@ -243,7 +269,13 @@ export default function FeesPage() {
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
                           <h3 className="font-semibold text-base sm:text-lg">
-                            {fee.studentName}
+                            <Link
+                              href={`/students/${fee.studentId}${origin}`}
+                              aria-label={`Open ${fee.studentName}'s profile`}
+                              className="rounded-sm outline-none transition-colors hover:text-primary focus-visible:underline"
+                            >
+                              {fee.studentName}
+                            </Link>
                           </h3>
                           <Badge
                             variant="outline"
@@ -262,7 +294,8 @@ export default function FeesPage() {
                         </Button>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        Father: {fee.fatherName} | Teacher: {fee.teacherName}
+                        Father: {fee.fatherName} | Teacher:{" "}
+                        {renderTeacherName(fee.classId, fee.teacherName)}
                       </p>
                       <div className="flex flex-wrap gap-2 sm:gap-4 text-sm">
                         <span className="whitespace-nowrap">

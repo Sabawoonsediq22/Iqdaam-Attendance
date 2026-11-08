@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useOriginParam } from "@/hooks/use-origin";
 import { useSession } from "next-auth/react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -187,6 +189,8 @@ const COLORS = [
 export default function ReportsClient({ students, classes }: Props) {
   const router = useRouter();
   const { data: session } = useSession();
+  // Student names open the profile page; recorded for its back button.
+  const origin = useOriginParam();
 
   // Redirect teachers to attendance page
   useEffect(() => {
@@ -1264,45 +1268,64 @@ export default function ReportsClient({ students, classes }: Props) {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {reportData.attendance.map((record, index) => (
-                            <TableRow key={index}>
-                              <TableCell className="font-medium">
-                                <div className="flex items-center gap-2">
-                                  <CalendarIcon className="h-4 w-4 text-muted-foreground" />
-                                  {record.date}
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-3">
-                                  <Avatar className="h-8 w-8 hidden md:block">
-                                    <AvatarImage
-                                      src={getStudentAvatarSrc(record.student?.avatar ?? null, record.student?.gender as string | null)}
-                                      alt={record.student?.name ?? "Unknown"}
-                                    />
-                                    <AvatarFallback>
-                                      {getInitials(record.student?.name || "U")}
-                                    </AvatarFallback>
-                                  </Avatar>
-                                  <span>
-                                    {record.student?.name || "Unknown Student"}
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-muted-foreground hidden sm:table-cell">
-                                {record.class?.name || "Unknown Class"}
-                              </TableCell>
-                              <TableCell>
-                                <AttendanceBadge
-                                  status={
-                                    record.status as
-                                      | "present"
-                                      | "absent"
-                                      | "late"
-                                  }
-                                />
-                              </TableCell>
-                            </TableRow>
-                          ))}
+                          {reportData.attendance.map((record, index) => {
+                            // Avatar + name, shared by the linked and plain
+                            // variants below so both stay identical.
+                            const studentIdentity = (
+                              <>
+                                <Avatar className="h-8 w-8 hidden md:block">
+                                  <AvatarImage
+                                    src={getStudentAvatarSrc(record.student?.avatar ?? null, record.student?.gender as string | null)}
+                                    alt={record.student?.name ?? "Unknown"}
+                                  />
+                                  <AvatarFallback>
+                                    {getInitials(record.student?.name || "U")}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span>
+                                  {record.student?.name || "Unknown Student"}
+                                </span>
+                              </>
+                            );
+                            return (
+                              <TableRow key={index}>
+                                <TableCell className="font-medium">
+                                  <div className="flex items-center gap-2">
+                                    <CalendarIcon className="h-4 w-4 text-muted-foreground" />
+                                    {record.date}
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  {record.student ? (
+                                    <Link
+                                      href={`/students/${record.student.id}${origin}`}
+                                      aria-label={`Open ${record.student.name}'s profile`}
+                                      className="flex items-center gap-3 rounded-sm outline-none transition-colors hover:text-primary focus-visible:underline"
+                                    >
+                                      {studentIdentity}
+                                    </Link>
+                                  ) : (
+                                    <div className="flex items-center gap-3">
+                                      {studentIdentity}
+                                    </div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-muted-foreground hidden sm:table-cell">
+                                  {record.class?.name || "Unknown Class"}
+                                </TableCell>
+                                <TableCell>
+                                  <AttendanceBadge
+                                    status={
+                                      record.status as
+                                        | "present"
+                                        | "absent"
+                                        | "late"
+                                    }
+                                  />
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
                         </TableBody>
                       </Table>
                     </div>

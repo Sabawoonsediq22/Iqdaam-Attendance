@@ -46,6 +46,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { format, subDays, eachDayOfInterval } from "date-fns";
 import Link from "next/link";
+import { useOriginParam } from "@/hooks/use-origin";
 
 interface Stats {
   totalStudents: number;
@@ -64,6 +65,11 @@ export default function DashboardView() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
+
+  // Student rows open the profile page; recorded so its back button returns
+  // here. The dashboard is statically prerendered, so it passes no query
+  // string (useSearchParams would opt the route out of static generation).
+  const origin = useOriginParam();
 
   const {
     data: stats,
@@ -602,7 +608,7 @@ export default function DashboardView() {
                 return activity.student ? (
                   <Link
                     key={activity.id}
-                    href={`/students/${activity.student.id}`}
+                    href={`/students/${activity.student.id}${origin}`}
                     aria-label={`Open ${activity.name}'s profile`}
                     className={`${rowClassName} outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring`}
                     data-testid={`activity-${activity.id}`}
@@ -769,7 +775,7 @@ export default function DashboardView() {
             {absentStudents.map((student) => (
               <li key={student.id}>
                 <Link
-                  href={`/students/${student.id}`}
+                  href={`/students/${student.id}${origin}`}
                   aria-label={`Open ${student.name}'s profile`}
                   className="flex items-center gap-3 p-4 rounded-lg border bg-card transition-colors outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
                 >

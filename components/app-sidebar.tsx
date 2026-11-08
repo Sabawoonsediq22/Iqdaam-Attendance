@@ -313,7 +313,7 @@ function MenuList({
   onClickItem,
 }: MenuListProps) {
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex flex-col gap-0.5">
       {items.map((item) => (
         <li key={item.title}>
           <NavLinkItem
