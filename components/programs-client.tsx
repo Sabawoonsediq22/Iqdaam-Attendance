@@ -259,9 +259,6 @@ function ProgramCard({
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <LibraryBig className="h-5 w-5" />
-            </div>
             <div className="min-w-0">
               <p className="truncate text-lg font-semibold">{program.name}</p>
               <div className="mt-1">
