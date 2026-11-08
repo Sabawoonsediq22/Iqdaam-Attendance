@@ -269,6 +269,32 @@ export const notificationTemplates = {
     action: "deleted",
   }),
 
+  studentEnrolled: (
+    studentName: string,
+    className: string,
+    actorName: string,
+  ) => ({
+    title: "Student Enrolled",
+    message: `**${actorName}** enrolled ${studentName} in "${className}".`,
+    type: "success" as const,
+    entityType: "student" as const,
+    actorName,
+    action: "enrolled",
+  }),
+
+  studentUnenrolled: (
+    studentName: string,
+    className: string,
+    actorName: string,
+  ) => ({
+    title: "Student Unenrolled",
+    message: `**${actorName}** removed ${studentName} from "${className}".`,
+    type: "warning" as const,
+    entityType: "student" as const,
+    actorName,
+    action: "unenrolled",
+  }),
+
   userUpgradedToAdmin: (userName: string, actorName: string) => ({
     title: "User Upgraded to Admin",
     message: `**${actorName}** upgraded ${userName} to admin.`,

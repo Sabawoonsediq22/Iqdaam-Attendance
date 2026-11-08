@@ -19,6 +19,7 @@ import {
   CheckCircle,
   User,
   Plus,
+  UserPlus,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Class, Student, StudentClass } from "@/lib/schema";
@@ -74,6 +75,7 @@ import { ClassTimeFields } from "@/components/class-time-fields";
 import { formatTimeRange } from "@/lib/time";
 import AddStudentModal from "./AddStudentModal";
 import DeleteConfirmationModal from "./DeleteConfirmationModal";
+import EnrollStudentModal from "./EnrollStudentModal";
 import { Loader } from "./loader";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -805,6 +807,7 @@ function ClassCard({
   ).length;
 
   const [isMobile, setIsMobile] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
 
   useEffect(() => {
     const updateIsMobile = () => {
@@ -843,25 +846,42 @@ function ClassCard({
         onSuccess={onClassChange}
         trigger={
           isMobile ? (
-            <Button
-              variant="ghost"
-              className="w-full justify-start"
-            >
+            <Button variant="ghost" className="w-full justify-start">
               <User className="h-4 w-4 mr-2" />
               Add Student
             </Button>
           ) : undefined
         }
       />
+      {isMobile ? (
+        <Button
+          variant="ghost"
+          className="w-full justify-start"
+          onClick={() => setEnrollOpen(true)}
+        >
+          <UserPlus className="h-4 w-4 mr-2" />
+          Enroll Existing Student
+        </Button>
+      ) : (
+        <DropdownMenuItem
+          onSelect={(e) => e.preventDefault()}
+          onClick={() => setEnrollOpen(true)}
+          className="cursor-pointer"
+        >
+          <UserPlus className="h-4 w-4 mr-2" />
+          Enroll Existing Student
+        </DropdownMenuItem>
+      )}
     </>
   );
 
   return (
-    <Card
-      className={`relative group ${
-        isSelected ? "border-primary ring-2 ring-primary/20" : ""
-      }`}
-    >
+    <>
+      <Card
+        className={`relative group ${
+          isSelected ? "border-primary ring-2 ring-primary/20" : ""
+        }`}
+      >
       {/* Selection checkbox */}
       <div className="absolute top-3 right-3 z-10">
         <Checkbox
@@ -969,7 +989,15 @@ function ClassCard({
           </Button>
         </div>
       </CardContent>
-    </Card>
+      </Card>
+      <EnrollStudentModal
+        open={enrollOpen}
+        onOpenChange={setEnrollOpen}
+        classId={cls.id}
+        className={cls.name}
+        onSuccess={onClassChange}
+      />
+    </>
   );
 }
 

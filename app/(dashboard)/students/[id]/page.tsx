@@ -30,6 +30,7 @@ import { DetailRow } from "@/components/detail-row";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import EditStudentModal from "@/components/EditStudentModal";
 import EditFeeModal from "@/components/EditFeeModal";
+import EnrollStudentModal from "@/components/EnrollStudentModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import {
@@ -56,6 +57,7 @@ import {
   Search,
   Trash2,
   User,
+  UserPlus,
   Users,
   Wallet,
 } from "lucide-react";
@@ -213,6 +215,7 @@ export default function StudentProfilePage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [enrollOpen, setEnrollOpen] = useState(false);
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditFeeOpen, setIsEditFeeOpen] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<Date>(
@@ -514,18 +517,24 @@ export default function StudentProfilePage() {
             <BookOpen className="h-4 w-4 text-primary" aria-hidden />
             Enrolled classes
           </CardTitle>
-          <Badge variant="outline">
-            {enrolledClasses.length} class
-            {enrolledClasses.length === 1 ? "" : "es"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline">
+              {enrolledClasses.length} class
+              {enrolledClasses.length === 1 ? "" : "es"}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => setEnrollOpen(true)}>
+              <UserPlus className="h-4 w-4" />
+              Enroll in Class
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {classesLoading ? (
             <Loader variant="skeleton" shape="classes" className="max-w-none" />
           ) : enrolledClasses.length === 0 ? (
             <p className="text-sm italic text-muted-foreground">
-              Not enrolled in any class yet. Use Edit to update this student, or
-              add them to a class from the Classes page.
+              Not enrolled in any class yet. Use &quot;Enroll in Class&quot; to add
+              this student to an existing class.
             </p>
           ) : (
             <ul className="divide-y">
@@ -927,6 +936,12 @@ export default function StudentProfilePage() {
         student={student}
         open={avatarOpen}
         onOpenChange={setAvatarOpen}
+      />
+      <EnrollStudentModal
+        open={enrollOpen}
+        onOpenChange={setEnrollOpen}
+        studentId={student.id}
+        studentName={student.name}
       />
       <DeleteConfirmationModal
         isOpen={deleteOpen}
