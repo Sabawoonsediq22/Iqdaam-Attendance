@@ -375,7 +375,7 @@ export default function TeachersClient() {
       trigger={
         <Button className="sm:w-auto w-full">
           <Plus />
-          Add Teacher
+          New Teacher
         </Button>
       }
     />

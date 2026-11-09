@@ -19,6 +19,7 @@ import {
   CheckCircle,
   User,
   Plus,
+  UserMinus,
   UserPlus,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -70,7 +71,7 @@ import { usePrograms, type ProgramWithCount } from "@/hooks/use-programs";
 import { parseISO, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
 import { ClassFilters, AddClassFormContent } from "./filters";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { ClassTimeFields } from "@/components/class-time-fields";
 import { formatTimeRange } from "@/lib/time";
 import AddStudentModal from "./AddStudentModal";
@@ -171,14 +172,23 @@ function ViewStudentsModal({
   students,
   inMenu = true,
   onAction,
+  onEnroll,
+  canManage = false,
 }: {
   cls: Class;
   studentClasses: StudentClass[];
   students: Student[];
   inMenu?: boolean;
   onAction?: () => void;
+  /** Opens the enrollment dialog for this class. */
+  onEnroll?: () => void;
+  /** Admin-only: shows the enroll/remove controls. */
+  canManage?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const [removeTarget, setRemoveTarget] = useState<Student | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
   // Rows open the profile page; recorded so its back button returns here.
   const origin = useOriginParam();
   const enrolledStudents = useMemo(() => {
@@ -193,6 +203,49 @@ function ViewStudentsModal({
       return true;
     });
   }, [students, studentClasses, cls.id]);
+
+  const canAdd = canManage && Boolean(onEnroll);
+
+  // Opens the picker from inside the roster; the roster closes first so two
+  // dialogs never stack.
+  const startEnrolling = () => {
+    setOpen(false);
+    onEnroll?.();
+  };
+
+  const handleRemove = async () => {
+    if (!removeTarget) return;
+    setIsRemoving(true);
+    try {
+      const response = await fetch("/api/student-classes", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: removeTarget.id, classId: cls.id }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new ApiError(body.error || "Failed to remove student from class");
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/students"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/classes"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/stats"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/notifications"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["/api/notifications/unread"],
+        }),
+      ]);
+
+      toast.success(`${removeTarget.name} removed from ${cls.name}.`);
+      setRemoveTarget(null);
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setIsRemoving(false);
+    }
+  };
 
   const content = (
     <>
@@ -235,49 +288,105 @@ function ViewStudentsModal({
         contentClassName="sm:max-w-2xl"
       >
         <div className="space-y-4">
-          {/* Class Header */}
+          {/* Class header */}
           <div className="rounded-lg border bg-primary/5 p-4">
-            <h3 className="text-lg font-semibold text-primary">{cls.name}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {enrolledStudents.length} student{enrolledStudents.length !== 1 ? "s" : ""} enrolled
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold text-primary">
+                  {cls.name}
+                </h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {enrolledStudents.length} student
+                  {enrolledStudents.length !== 1 ? "s" : ""} enrolled
+                </p>
+              </div>
+              {canAdd && (
+                <Button size="sm" onClick={startEnrolling}>
+                  <UserPlus className="h-4 w-4" aria-hidden />
+                  Add students
+                </Button>
+              )}
+            </div>
           </div>
 
-          {/* Students List */}
+          {/* Students list */}
           {enrolledStudents.length > 0 ? (
-            <div className="space-y-3">
+            <ul className="space-y-3">
               {enrolledStudents.map((student) => (
-                <Link
+                <li
                   key={student.id}
-                  href={`/students/${student.id}${origin}`}
-                  aria-label={`Open ${student.name}'s profile`}
-                  className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3 transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex items-center gap-2 rounded-lg border bg-muted/40 p-3 transition-colors hover:bg-muted"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                    <User className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold">{student.name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {student.fatherName}
-                    </p>
-                    {student.phone && (
-                      <p className="text-xs text-muted-foreground">{student.phone}</p>
-                    )}
-                  </div>
-                </Link>
+                  <Link
+                    href={`/students/${student.id}${origin}`}
+                    aria-label={`Open ${student.name}'s profile`}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <User className="h-5 w-5 text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold">{student.name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {student.fatherName}
+                      </p>
+                      {student.phone && (
+                        <p className="text-xs text-muted-foreground">
+                          {student.phone}
+                        </p>
+                      )}
+                    </div>
+                  </Link>
+                  {canManage && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${student.name} from ${cls.name}`}
+                      onClick={() => setRemoveTarget(student)}
+                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                    >
+                      <UserMinus className="h-4 w-4" aria-hidden />
+                    </Button>
+                  )}
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
             <SharedEmptyState
               bare
               icon={Users}
               title="No students enrolled"
               description="This class currently has no enrolled students."
+              action={
+                canAdd ? (
+                  <Button onClick={startEnrolling}>
+                    <UserPlus className="h-4 w-4" aria-hidden />
+                    Add students
+                  </Button>
+                ) : undefined
+              }
             />
           )}
         </div>
       </ResponsiveDialog>
+
+      {/* Unenrolling removes only the link: attendance and fee records stay. */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(removeTarget)}
+        onClose={() => {
+          if (!isRemoving) setRemoveTarget(null);
+        }}
+        onConfirm={handleRemove}
+        title="Remove from class"
+        description={
+          removeTarget
+            ? `${removeTarget.name} will be removed from ${cls.name}. Attendance and fee records stay on file.`
+            : ""
+        }
+        isDeleting={isRemoving}
+        confirmLabel="Remove"
+        pendingLabel="Removing..."
+      />
     </>
   );
 }
@@ -800,6 +909,10 @@ function ClassCard({
   students: Student[];
 }) {
   const router = useRouter();
+  const { data: session } = useSession();
+  // Enrollment is an admin-only action on the API; hide it from everyone else.
+  const canManage =
+    (session?.user as ExtendedUser | undefined)?.role === "admin";
   // The teacher's name opens their profile; recorded for its back button.
   const origin = useOriginParam();
   const studentCount = (studentClasses || []).filter(
@@ -835,6 +948,8 @@ function ClassCard({
         studentClasses={studentClasses}
         students={students}
         inMenu={!isMobile}
+        onEnroll={() => setEnrollOpen(true)}
+        canManage={canManage}
       />
       <EditClassModal
         cls={cls}
@@ -853,25 +968,26 @@ function ClassCard({
           ) : undefined
         }
       />
-      {isMobile ? (
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() => setEnrollOpen(true)}
-        >
-          <UserPlus className="h-4 w-4 mr-2" />
-          Enroll Existing Student
-        </Button>
-      ) : (
-        <DropdownMenuItem
-          onSelect={(e) => e.preventDefault()}
-          onClick={() => setEnrollOpen(true)}
-          className="cursor-pointer"
-        >
-          <UserPlus className="h-4 w-4 mr-2" />
-          Enroll Existing Student
-        </DropdownMenuItem>
-      )}
+      {canManage &&
+        (isMobile ? (
+          <Button
+            variant="ghost"
+            className="w-full justify-start"
+            onClick={() => setEnrollOpen(true)}
+          >
+            <UserPlus className="h-4 w-4 mr-2" />
+            Enroll Students
+          </Button>
+        ) : (
+          <DropdownMenuItem
+            onSelect={(e) => e.preventDefault()}
+            onClick={() => setEnrollOpen(true)}
+            className="cursor-pointer"
+          >
+            <UserPlus className="h-4 w-4 mr-2" />
+            Enroll Students
+          </DropdownMenuItem>
+        ))}
     </>
   );
 
@@ -1229,7 +1345,7 @@ export default function ClassesClient() {
         actions={
           <Button variant="default" className="w-full" onClick={() => setAddClassOpen(true)}>
             <Plus />
-            Add Class
+            New Class
           </Button>
         }
       />

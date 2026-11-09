@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ import {
   Search,
   Trash2,
   User,
+  UserMinus,
   UserPlus,
   Users,
   Wallet,
@@ -82,6 +84,16 @@ type RawFee = Omit<FeeWithDetails, "createdAt" | "paymentDate"> & {
   createdAt: string;
   paymentDate: string | null;
 };
+
+/** Session user shape as the app uses it (next-auth types it loosely). */
+interface ExtendedUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  isApproved: boolean;
+  image?: string;
+}
 
 /* Status tokens aligned with the app's attendance palette */
 const statusTile: Record<string, string> = {
@@ -153,6 +165,9 @@ export default function StudentProfilePage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  // Enrollment is admin-only on the API, so the actions stay hidden otherwise.
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as ExtendedUser | undefined)?.role === "admin";
 
   // Where this profile was opened from — drives the back button and is passed
   // on to the profiles linked from here (teacher names) so the chain survives.
@@ -216,6 +231,10 @@ export default function StudentProfilePage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
+  const [removeClassTarget, setRemoveClassTarget] = useState<Class | null>(
+    null
+  );
+  const [isRemovingClass, setIsRemovingClass] = useState(false);
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditFeeOpen, setIsEditFeeOpen] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<Date>(
@@ -267,6 +286,52 @@ export default function StudentProfilePage() {
     } catch (error) {
       toast.error(humanizeError(error));
       setIsDeleting(false);
+    }
+  };
+
+  /**
+   * Unenrolling deletes only the student_classes link — attendance, fees and
+   * the student record itself stay on file, so re-enrolling later is lossless.
+   */
+  const handleRemoveFromClass = async () => {
+    if (!removeClassTarget) return;
+    setIsRemovingClass(true);
+    try {
+      const response = await fetch("/api/student-classes", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: id, classId: removeClassTarget.id }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new ApiError(
+          body.error || "Failed to remove student from class"
+        );
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/students"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/classes"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/stats"] }),
+        queryClient.invalidateQueries({ queryKey: ["/api/notifications"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["/api/notifications/unread"],
+        }),
+      ]);
+
+      // The class selector at the top must not keep pointing at a dropped class.
+      setSelectedClass((current) =>
+        current === removeClassTarget.id ? "" : current
+      );
+      toast.success(
+        `Removed ${student?.name ?? "student"} from ${removeClassTarget.name}.`
+      );
+      setRemoveClassTarget(null);
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setIsRemovingClass(false);
     }
   };
 
@@ -522,10 +587,16 @@ export default function StudentProfilePage() {
               {enrolledClasses.length} class
               {enrolledClasses.length === 1 ? "" : "es"}
             </Badge>
-            <Button variant="outline" size="sm" onClick={() => setEnrollOpen(true)}>
-              <UserPlus className="h-4 w-4" />
-              Enroll in Class
-            </Button>
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEnrollOpen(true)}
+              >
+                <UserPlus className="h-4 w-4" />
+                Enroll in Class
+              </Button>
+            )}
           </div>
         </CardHeader>
         <CardContent>
@@ -533,41 +604,61 @@ export default function StudentProfilePage() {
             <Loader variant="skeleton" shape="classes" className="max-w-none" />
           ) : enrolledClasses.length === 0 ? (
             <p className="text-sm italic text-muted-foreground">
-              Not enrolled in any class yet. Use &quot;Enroll in Class&quot; to add
-              this student to an existing class.
+              {isAdmin ? (
+                <>
+                  Not enrolled in any class yet. Use &quot;Enroll in Class&quot;
+                  to add this student to an existing class.
+                </>
+              ) : (
+                "Not enrolled in any class yet."
+              )}
             </p>
           ) : (
             <ul className="divide-y">
               {enrolledClasses.map((cls) => (
-                <li key={cls.id}>
-                  <Link
-                    href="/classes"
-                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-muted/40"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {cls.name}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        Taught by{" "}
-                        {cls.teacherId ? (
-                          <Link
-                            href={`/teachers/${cls.teacherId}${origin}`}
-                            className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                          >
-                            {cls.teacher}
-                          </Link>
-                        ) : (
-                          cls.teacher
-                        )}{" "}
-                        · Starts {format(cls.startDate, "MMM d, yyyy")}
-                      </p>
-                    </div>
-                    <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
-                      <Clock className="h-3.5 w-3.5" aria-hidden />
-                      {cls.time}
-                    </span>
-                  </Link>
+                <li
+                  key={cls.id}
+                  className="flex items-center gap-2 py-3 transition-colors hover:bg-muted/40"
+                >
+                  {/* Not a wrapping <Link>: the teacher name is its own link,
+                      and nested anchors are invalid (and break in browsers). */}
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href="/classes"
+                      className="block truncate text-sm font-medium outline-none transition-colors hover:text-primary focus-visible:underline"
+                    >
+                      {cls.name}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">
+                      Taught by{" "}
+                      {cls.teacherId ? (
+                        <Link
+                          href={`/teachers/${cls.teacherId}${origin}`}
+                          className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                        >
+                          {cls.teacher}
+                        </Link>
+                      ) : (
+                        cls.teacher
+                      )}{" "}
+                      · Starts {format(cls.startDate, "MMM d, yyyy")}
+                    </p>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+                    <Clock className="h-3.5 w-3.5" aria-hidden />
+                    {cls.time}
+                  </span>
+                  {isAdmin && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Remove ${student.name} from ${cls.name}`}
+                      onClick={() => setRemoveClassTarget(cls)}
+                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                    >
+                      <UserMinus className="h-4 w-4" aria-hidden />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -942,6 +1033,23 @@ export default function StudentProfilePage() {
         onOpenChange={setEnrollOpen}
         studentId={student.id}
         studentName={student.name}
+      />
+      {/* Unenrolling removes only the link: attendance and fee records stay. */}
+      <DeleteConfirmationModal
+        isOpen={Boolean(removeClassTarget)}
+        onClose={() => {
+          if (!isRemovingClass) setRemoveClassTarget(null);
+        }}
+        onConfirm={handleRemoveFromClass}
+        title="Remove from class"
+        description={
+          removeClassTarget
+            ? `${student.name} will be removed from ${removeClassTarget.name}. Attendance and fee records stay on file.`
+            : ""
+        }
+        isDeleting={isRemovingClass}
+        confirmLabel="Remove"
+        pendingLabel="Removing..."
       />
       <DeleteConfirmationModal
         isOpen={deleteOpen}

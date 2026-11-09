@@ -19,6 +19,10 @@ interface DeleteConfirmationModalProps {
   description: string;
   isDeleting?: boolean;
   itemCount?: number; // Number of items being deleted (for bulk operations)
+  /** Confirm button label. Defaults to "Delete". */
+  confirmLabel?: string;
+  /** Confirm button label while the request is in flight. */
+  pendingLabel?: string;
 }
 
 /**
@@ -35,6 +39,8 @@ export default function DeleteConfirmationModal({
   description,
   isDeleting = false,
   itemCount,
+  confirmLabel = "Delete",
+  pendingLabel = "Deleting...",
 }: DeleteConfirmationModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -74,7 +80,7 @@ export default function DeleteConfirmationModal({
           </Button>
           <Button type="button" variant="destructive" onClick={onConfirm} disabled={isDeleting}>
             {isDeleting && <Loader2 className="animate-spin" />}
-            {isDeleting ? "Deleting..." : "Delete"}
+            {isDeleting ? pendingLabel : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

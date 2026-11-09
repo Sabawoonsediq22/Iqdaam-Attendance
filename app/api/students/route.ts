@@ -41,22 +41,12 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json(enrolledStudents);
     } else {
-      // Get all students who are enrolled in at least one class
-      const enrolledStudents = await db
-        .select({
-          id: students.id,
-          studentId: students.studentId,
-          name: students.name,
-          fatherName: students.fatherName,
-          phone: students.phone,
-          gender: students.gender,
-          email: students.email,
-          avatar: students.avatar,
-        })
-        .from(students)
-        .innerJoin(studentClasses, eq(students.id, studentClasses.studentId))
-        .innerJoin(classes, eq(studentClasses.classId, classes.id));
-      return NextResponse.json(enrolledStudents);
+      // Every registered student — whether or not they currently hold a
+      // class enrollment. (This list used to inner-join enrollments, which
+      // made a student with no class vanish from the students page, from
+      // their own profile page, and from the enrollment picker itself.)
+      const allStudents = await db.select().from(students);
+      return NextResponse.json(allStudents);
     }
   } catch (error) {
     console.error("Get students error:", error);

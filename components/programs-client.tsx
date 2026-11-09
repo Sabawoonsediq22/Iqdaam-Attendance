@@ -401,7 +401,7 @@ export default function ProgramsClient() {
             trigger={
               <Button className="sm:w-auto">
                 <Plus />
-                Add Program
+                New Program
               </Button>
             }
           />
@@ -420,7 +420,7 @@ export default function ProgramsClient() {
               trigger={
                 <Button>
                   <Plus />
-                  Add Program
+                  New Program
                 </Button>
               }
             />

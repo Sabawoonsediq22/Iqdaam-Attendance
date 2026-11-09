@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Users, Search, Plus, MoreVertical, PencilIcon, Trash2 } from "lucide-react";
+import { Users, Search, Plus, MoreVertical, PencilIcon, Trash2, User } from "lucide-react";
 import type { Student, Class, StudentClass } from "@/lib/schema";
 import AddStudentModal from "@/components/AddStudentModal";
 import EditStudentModal from "@/components/EditStudentModal";
@@ -284,6 +284,17 @@ export default function StudentsPage() {
     })
     .filter((group) => group.students.length > 0);
 
+  // Students who belong to no class yet. (The list endpoint used to
+  // inner-join enrollments, which hid exactly these students from every
+  // screen — including the one needed to enroll them.)
+  const enrolledStudentIds = new Set(
+    studentClasses.map((sc) => sc.studentId)
+  );
+  const unassignedStudents = filteredStudents.filter(
+    (student) => !enrolledStudentIds.has(student.id)
+  );
+  const hasAnyStudent = studentsByClass.length > 0 || unassignedStudents.length > 0;
+
   return (
     <div className="space-y-6">
       <OfflineIndicator />
@@ -296,7 +307,7 @@ export default function StudentsPage() {
             trigger={
               <Button className="w-full">
                 <Plus className="sm:mr-2" />
-                <p>Add Student</p>
+                <p>New Student</p>
               </Button>
             }
           />
@@ -346,7 +357,39 @@ export default function StudentsPage() {
               </Card>
             ))}
 
-            {studentsByClass.length === 0 && searchTerm && (
+            {/* Students with no class yet — visible, and one click from their
+                profile's "Enroll in Class" action. */}
+            {unassignedStudents.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <User className="h-5 w-5" />
+                    Not in a class yet
+                    <Badge variant="outline" className="ml-auto">
+                      {unassignedStudents.length} student
+                      {unassignedStudents.length === 1 ? "" : "s"}
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    {unassignedStudents.map((student) => (
+                      <StudentCard
+                        key={student.id}
+                        student={student}
+                        origin={origin}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-4 text-sm text-muted-foreground">
+                    Open a student and use &quot;Enroll in Class&quot; to add
+                    them to a class.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+
+            {!hasAnyStudent && searchTerm && (
               <EmptyState
                 icon={Search}
                 title="No students found"
@@ -354,7 +397,7 @@ export default function StudentsPage() {
               />
             )}
 
-            {studentsByClass.length === 0 && !searchTerm && (
+            {!hasAnyStudent && !searchTerm && (
               <EmptyState
                 icon={Users}
                 title="No students yet"

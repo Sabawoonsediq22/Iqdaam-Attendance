@@ -282,6 +282,22 @@ export const notificationTemplates = {
     action: "enrolled",
   }),
 
+  // Batch counterpart of `studentEnrolled`: one notification for a whole
+  // enrollment run instead of one row per student, so enrolling a cohort
+  // never floods the feed. Points at the class, which is what changed.
+  studentsEnrolled: (
+    count: number,
+    className: string,
+    actorName: string,
+  ) => ({
+    title: "Students Enrolled",
+    message: `**${actorName}** enrolled ${count} student${count === 1 ? "" : "s"} in "${className}".`,
+    type: "success" as const,
+    entityType: "class" as const,
+    actorName,
+    action: "enrolled",
+  }),
+
   studentUnenrolled: (
     studentName: string,
     className: string,
