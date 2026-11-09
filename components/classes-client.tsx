@@ -303,7 +303,7 @@ function ViewStudentsModal({
               {canAdd && (
                 <Button size="sm" onClick={startEnrolling}>
                   <UserPlus className="h-4 w-4" aria-hidden />
-                  Add students
+                  Enroll students
                 </Button>
               )}
             </div>
@@ -361,7 +361,7 @@ function ViewStudentsModal({
                 canAdd ? (
                   <Button onClick={startEnrolling}>
                     <UserPlus className="h-4 w-4" aria-hidden />
-                    Add students
+                    Enroll students
                   </Button>
                 ) : undefined
               }
@@ -963,7 +963,7 @@ function ClassCard({
           isMobile ? (
             <Button variant="ghost" className="w-full justify-start">
               <User className="h-4 w-4 mr-2" />
-              Add Student
+              New Student
             </Button>
           ) : undefined
         }

@@ -160,7 +160,7 @@ export default function AddStudentModal({
             className="cursor-pointer"
           >
             <User className="mr-2 h-4 w-4" />
-            Add Student
+            New Student
           </DropdownMenuItem>
         )}
       </DialogTrigger>
