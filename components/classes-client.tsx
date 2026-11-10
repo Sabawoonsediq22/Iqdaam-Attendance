@@ -570,6 +570,21 @@ function ViewDetailsModal({
                   </p>
                 </div>
               </div>
+
+              {/* Class Fee */}
+              <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                  <FileText className="h-5 w-5 text-primary" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Class Fee
+                  </p>
+                  <p className="text-sm font-semibold">
+                    {Number(cls.fee ?? 0).toLocaleString()}
+                  </p>
+                </div>
+              </div>
             </div>
 
             {/* Description */}
@@ -623,6 +638,7 @@ function EditClassModal({
       startDate: cls.startDate,
       endDate: cls.endDate || undefined,
       description: cls.description || "",
+      fee: cls.fee ?? "0",
       // null renders as "No program" (legacy classes)
       programId: cls.programId,
     },
@@ -767,6 +783,28 @@ function EditClassModal({
                   )}
                 />
               </div>
+
+                <FormField
+                  control={form.control}
+                  name="fee"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Class Fee *</FormLabel>
+                      <FormControl>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="0.00"
+                          {...field}
+                          value={field.value ?? ""}
+                          onChange={(e) => field.onChange(e.target.value)}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
                 <FormField
                   control={form.control}
