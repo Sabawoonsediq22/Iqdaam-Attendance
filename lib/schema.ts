@@ -92,7 +92,8 @@ export const teachers = pgTable(
 // Relationships: Many-to-many with students via studentClasses, one-to-many with
 // attendance; many-to-one with programs (nullable so legacy classes stay valid
 // and deleting a program never deletes classes or attendance data);
-// many-to-one with teachers (nullable so legacy classes stay valid).
+// many-to-one with teachers (required, and a teacher who still teaches classes
+// cannot be deleted, so class history always keeps a resolvable owner).
 export const classes = pgTable(
   "classes",
   {
@@ -100,14 +101,12 @@ export const classes = pgTable(
       .primaryKey()
       .default(sql`gen_random_uuid()`),
     name: text("name").notNull(),
-    // Display snapshot of the linked teacher's name. Kept in sync with
-    // teachers.name on every class create/update (and when a teacher is
-    // renamed) so every existing read path — cards, search, fees, reports —
-    // keeps working without joins. teacherId is the source of truth.
-    teacher: text("teacher").notNull(),
-    teacherId: varchar("teacher_id").references(() => teachers.id, {
-      onDelete: "set null",
-    }),
+    // The only place the teacher is stored. Reads that need a display name
+    // join `teachers` instead of keeping a denormalized snapshot (the API
+    // still exposes it as `teacher`, see ClassWithTeacher).
+    teacherId: varchar("teacher_id")
+      .notNull()
+      .references(() => teachers.id, { onDelete: "restrict" }),
     // Class start time — canonical `h:mm A` text format (e.g. "4:30 PM").
     time: text("time").notNull(),
     // Optional class end time, same text format as `time` (e.g. "6:00 PM").
@@ -124,8 +123,9 @@ export const classes = pgTable(
       .default(sql`now()`),
   },
   (table) => ({
-    // Postgres does not auto-index FK columns; grouping/filtering by program
-    // and the ON DELETE SET NULL scan both need this.
+    // Postgres does not auto-index FK columns; filtering by program or
+    // teacher, the program's ON DELETE SET NULL scan and the teacher join
+    // all need these.
     programIdIdx: index("classes_program_id_idx").on(table.programId),
     teacherIdIdx: index("classes_teacher_id_idx").on(table.teacherId),
   })
@@ -457,9 +457,6 @@ export const insertClassSchema = createInsertSchema(classes, {
       .trim()
       .min(1, "Class name is required")
       .max(100, "Class name must be 100 characters or fewer"),
-  // The class form picks a teacher record; the display name (`teacher`) is
-  // derived server-side from that record, so it is optional here.
-  teacher: (schema) => schema.optional(),
   teacherId: (schema) =>
     schema.min(1, "Teacher is required").uuid("Invalid teacher ID"),
   time: (schema) => schema.min(1, "Time is required"),
@@ -472,17 +469,6 @@ export const insertClassSchema = createInsertSchema(classes, {
     id: true,
   })
   .superRefine((data, ctx) => {
-    // A class must be linked to a registered teacher record. `teacherId` is a
-    // nullable column, so `.nullable()` in the insert schema would otherwise
-    // let null/undefined slip through.
-    if (!data.teacherId) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["teacherId"],
-        message: "Teacher is required",
-      });
-    }
-
     // Times are plain `h:mm A` text — validate the format and make sure the
     // end time is actually later than the start time (server- and client-side).
     const start = parseTime(data.time);
@@ -779,6 +765,12 @@ export type Teacher = typeof teachers.$inferSelect;
 
 export type InsertClass = z.infer<typeof insertClassSchema>;
 export type Class = typeof classes.$inferSelect;
+/**
+ * A class as the API returns it: the row plus the teacher's display name
+ * joined from `teachers`. `teacher` is not a column anymore, so anything that
+ * renders a class name/teacher pair must ask for this shape.
+ */
+export type ClassWithTeacher = Class & { teacher: string };
 
 export type InsertStudent = z.infer<typeof insertStudentSchema>;
 export type Student = typeof students.$inferSelect;

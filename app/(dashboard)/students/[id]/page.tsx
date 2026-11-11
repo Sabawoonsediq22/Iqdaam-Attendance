@@ -41,7 +41,12 @@ import {
 } from "@/hooks/use-origin";
 import { toast } from "sonner";
 import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
-import type { Attendance, Class, Student, StudentClass } from "@/lib/schema";
+import type {
+  Attendance,
+  ClassWithTeacher,
+  Student,
+  StudentClass,
+} from "@/lib/schema";
 import { eachDayOfInterval, endOfMonth, format, startOfMonth } from "date-fns";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import {
@@ -186,7 +191,9 @@ export default function StudentProfilePage() {
 
   const student = students.find((item) => item.id === id);
 
-  const { data: classes = [], isLoading: classesLoading } = useQuery<Class[]>({
+  const { data: classes = [], isLoading: classesLoading } = useQuery<
+    ClassWithTeacher[]
+  >({
     queryKey: ["/api/classes"],
   });
   const { data: studentClasses = [] } = useQuery<StudentClass[]>({
@@ -232,9 +239,9 @@ export default function StudentProfilePage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [enrollOpen, setEnrollOpen] = useState(false);
-  const [removeClassTarget, setRemoveClassTarget] = useState<Class | null>(
-    null
-  );
+  const [removeClassTarget, setRemoveClassTarget] = useState<
+    ClassWithTeacher | null
+  >(null);
   const [isRemovingClass, setIsRemovingClass] = useState(false);
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditFeeOpen, setIsEditFeeOpen] = useState(false);
@@ -248,7 +255,7 @@ export default function StudentProfilePage() {
       studentClasses
         .filter((sc) => sc.studentId === id)
         .map((sc) => classes.find((cls) => cls.id === sc.classId))
-        .filter((cls): cls is Class => Boolean(cls)),
+        .filter((cls): cls is ClassWithTeacher => Boolean(cls)),
     [studentClasses, classes, id]
   );
 
@@ -632,16 +639,12 @@ export default function StudentProfilePage() {
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">
                       Taught by{" "}
-                      {cls.teacherId ? (
-                        <Link
-                          href={`/teachers/${cls.teacherId}${origin}`}
-                          className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                        >
-                          {cls.teacher}
-                        </Link>
-                      ) : (
-                        cls.teacher
-                      )}{" "}
+                      <Link
+                        href={`/teachers/${cls.teacherId}${origin}`}
+                        className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                      >
+                        {cls.teacher}
+                      </Link>{" "}
                       · Starts {format(cls.startDate, "MMM d, yyyy")}
                     </p>
                   </div>
@@ -949,16 +952,12 @@ export default function StudentProfilePage() {
                           )}
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {cls.teacherId ? (
-                            <Link
-                              href={`/teachers/${cls.teacherId}${origin}`}
-                              className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                            >
-                              {cls.teacher}
-                            </Link>
-                          ) : (
-                            cls.teacher
-                          )}
+                          <Link
+                            href={`/teachers/${cls.teacherId}${origin}`}
+                            className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                          >
+                            {cls.teacher}
+                          </Link>
                         </p>
                       </div>
                       <Button
@@ -977,26 +976,30 @@ export default function StudentProfilePage() {
                     </div>
 
                     {fee && (
-                      <div className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
+                      <div className="mt-3 grid grid-cols-4 gap-3 border-t border-border pt-3">
                         <InfoField label="Fee">
-                          <span className="tabular-nums">
+                          <span className="tabular-nums font-semibold">
                             {fee.feeToBePaid} ؋
                           </span>
                         </InfoField>
+                        <InfoField label="Discount">
+                          <span className="tabular-nums font-semibold">
+                            {fee.discount} ؋
+                          </span>
+                        </InfoField>
                         <InfoField label="Paid">
-                          <span className="tabular-nums">
+                          <span className="tabular-nums font-semibold">
                             {fee.feePaid || "0"} ؋
                           </span>
                         </InfoField>
                         <InfoField label="Unpaid">
-                          <span className="tabular-nums">
+                          <span className="tabular-nums text-red-600 font-semibold">
                             {fee.feeUnpaid || "0"} ؋
                           </span>
                         </InfoField>
-                        <p className="col-span-3 text-xs text-muted-foreground">
-                          Created {fee.createdAt.toLocaleDateString()}
+                        <p className="col-span-3 text-xs text-muted-foreground font-semibold">
                           {fee.paymentDate &&
-                            ` · Paid ${fee.paymentDate.toLocaleDateString()}`}
+                            ` Paid · ${fee.paymentDate.toLocaleDateString()}`}
                         </p>
                       </div>
                     )}

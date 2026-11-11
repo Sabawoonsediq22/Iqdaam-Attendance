@@ -23,7 +23,7 @@ import EditFeeModal from "@/components/EditFeeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonthFilter } from "@/components/filters/month-filter";
 import { useOriginParam } from "@/hooks/use-origin";
-import type { Class } from "@/lib/schema";
+import type { ClassWithTeacher } from "@/lib/schema";
 
 type FeeWithDetails = {
   id: string;
@@ -91,14 +91,14 @@ export default function FeesPage() {
 
   // A fee row only carries the teacher's display name, so the class list is
   // needed to link that name to the teacher's profile (shared cache key).
-  const { data: classes = [] } = useQuery<Class[]>({
+  const { data: classes = [] } = useQuery<ClassWithTeacher[]>({
     queryKey: ["/api/classes"],
   });
 
-  /** The teacher's name, linked to their profile when the class knows them. */
+  /** The teacher's name, linked to their profile (falls back to the fee row). */
   const renderTeacherName = (classId: string, fallback: string) => {
     const cls = classes.find((c) => c.id === classId);
-    if (!cls?.teacherId) return fallback;
+    if (!cls) return fallback;
     return (
       <Link
         href={`/teachers/${cls.teacherId}${origin}`}
@@ -285,6 +285,12 @@ export default function FeesPage() {
                           >
                             {fee.className}
                           </Badge>
+                          <Badge
+                          variant={fee.feePaid ? "success" : "warning"}
+                          className="whitespace-nowrap"
+                        >
+                          {fee.feePaid ? "Paid" : "Pending"}
+                        </Badge>
                         </div>
                         <Button
                           variant="outline"
@@ -314,12 +320,6 @@ export default function FeesPage() {
                             Unpaid: {fee.feeUnpaid || "0"} ؋
                           </span>
                         )}
-                        <Badge
-                          variant={fee.feePaid ? "success" : "warning"}
-                          className="whitespace-nowrap"
-                        >
-                          {fee.feePaid ? "Paid" : "Pending"}
-                        </Badge>
                         {fee.paymentDate && (
                           <span className="whitespace-nowrap">
                             Paid on: {fee.paymentDate.toLocaleDateString()}

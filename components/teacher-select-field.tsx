@@ -42,11 +42,6 @@ import type { InsertClass, Teacher } from "@/lib/schema";
 
 interface TeacherSelectFieldProps {
   control: Control<InsertClass>;
-  /**
-   * Free-text teacher name of a class that predates teacher records. Shown
-   * as a hint until the admin links the class to a real teacher.
-   */
-  legacyName?: string;
 }
 
 /** Secondary line for a teacher row: specialization • phone • email. */
@@ -63,10 +58,7 @@ function teacherDetails(teacher: TeacherWithCount) {
  * but stay selectable when they are already assigned to the class, and an
  * unknown name can be registered on the spot without leaving the form.
  */
-export function TeacherSelectField({
-  control,
-  legacyName,
-}: TeacherSelectFieldProps) {
+export function TeacherSelectField({ control }: TeacherSelectFieldProps) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -158,9 +150,7 @@ export function TeacherSelectField({
           </span>
         ) : (
           <span className="truncate text-muted-foreground">
-            {legacyName
-              ? `Select a teacher (currently "${legacyName}")`
-              : "Select a teacher"}
+            Select a teacher
           </span>
         );
 
@@ -346,12 +336,6 @@ export function TeacherSelectField({
             )}
 
             <FormMessage />
-            {!selected && legacyName && (
-              <p className="text-xs text-muted-foreground">
-                This class isn&apos;t linked to a teacher record yet — pick the
-                matching teacher to link it.
-              </p>
-            )}
           </FormItem>
         );
       }}

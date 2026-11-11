@@ -23,7 +23,7 @@ import {
   Loader2,
   ArrowLeft,
 } from "lucide-react";
-import type { Class, Student, Attendance } from "@/lib/schema";
+import type { ClassWithTeacher, Student, Attendance } from "@/lib/schema";
 import AttendanceClassSelector from "@/components/AttendanceClassSelector";
 import Link from "next/link";
 import { backLabelFor, resolveBackHref, useOriginParam } from "@/hooks/use-origin";
@@ -63,7 +63,7 @@ function AttendancePageContent() {
   const backHref = resolveBackHref(searchParams, "/classes");
   const showBackToClasses = backLabel === "Back to Classes";
 
-  const { data: allClasses = [] } = useQuery<Class[]>({
+  const { data: allClasses = [] } = useQuery<ClassWithTeacher[]>({
     queryKey: ["/api/classes"],
   });
 

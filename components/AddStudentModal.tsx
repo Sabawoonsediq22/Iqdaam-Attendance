@@ -25,7 +25,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { insertStudentWithClassSchema } from "@/lib/schema";
 import { toast } from "sonner";
 import type { InsertStudentWithClass } from "@/lib/schema";
-import type { Class } from "@/lib/schema";
+import type { ClassWithTeacher } from "@/lib/schema";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
@@ -65,7 +65,7 @@ import {
 import { cn } from "@/lib/utils";
 
 interface AddStudentModalProps {
-  cls?: Class;
+  cls?: ClassWithTeacher;
   onSuccess: () => void;
   trigger?: React.ReactNode;
 }
@@ -82,7 +82,7 @@ export default function AddStudentModal({
   const queryClient = useQueryClient();
   const { startUpload } = useUploadThing("imageUploader");
 
-  const { data: classes = [] } = useQuery<Class[]>({
+  const { data: classes = [] } = useQuery<ClassWithTeacher[]>({
     queryKey: ["/api/classes"],
   });
 

@@ -25,7 +25,7 @@ import {
   DollarSign,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { Class, Student, StudentClass } from "@/lib/schema";
+import type { ClassWithTeacher, Student, StudentClass } from "@/lib/schema";
 import { Input } from "./ui/input";
 import { useState, useMemo, useEffect } from "react";
 import {
@@ -177,7 +177,7 @@ function ViewStudentsModal({
   onEnroll,
   canManage = false,
 }: {
-  cls: Class;
+  cls: ClassWithTeacher;
   studentClasses: StudentClass[];
   students: Student[];
   inMenu?: boolean;
@@ -400,7 +400,7 @@ function ViewDetailsModal({
   inMenu = true,
   onAction,
 }: {
-  cls: Class;
+  cls: ClassWithTeacher;
   program?: ProgramWithCount | null;
   studentClasses: StudentClass[];
   inMenu?: boolean;
@@ -472,16 +472,12 @@ function ViewDetailsModal({
                     Teacher
                   </p>
                   <p className="text-sm font-semibold">
-                    {cls.teacherId ? (
-                      <Link
-                        href={`/teachers/${cls.teacherId}${origin}`}
-                        className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                      >
-                        {cls.teacher}
-                      </Link>
-                    ) : (
-                      cls.teacher
-                    )}
+                    <Link
+                      href={`/teachers/${cls.teacherId}${origin}`}
+                      className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                    >
+                      {cls.teacher}
+                    </Link>
                   </p>
                 </div>
               </div>
@@ -619,7 +615,7 @@ function EditClassModal({
   inMenu = true,
   onAction,
 }: {
-  cls: Class;
+  cls: ClassWithTeacher;
   onSuccess: () => void;
   inMenu?: boolean;
   onAction?: () => void;
@@ -632,9 +628,8 @@ function EditClassModal({
     resolver: zodResolver(insertClassSchema),
     defaultValues: {
       name: cls.name,
-      // Picked from the teacher roster; classes created before teacher
-      // records existed start unlinked and carry a legacy free-text name.
-      teacherId: cls.teacherId ?? "",
+      // Picked from the teacher roster (every class is linked to a record).
+      teacherId: cls.teacherId,
       time: cls.time,
       endTime: cls.endTime ?? "",
       startDate: cls.startDate,
@@ -668,10 +663,10 @@ function EditClassModal({
         throw new Error(error.error || "Failed to update class");
       }
 
-      // Use the server's canonical row (the teacher display name is derived
-      // from the selected record) for the optimistic cache update.
-      const updatedClass: Class = await response.json();
-      queryClient.setQueryData<Class[]>(["/api/classes"], (oldClasses) =>
+      // Use the server's canonical row (the response carries the joined
+      // teacher display name) for the optimistic cache update.
+      const updatedClass: ClassWithTeacher = await response.json();
+      queryClient.setQueryData<ClassWithTeacher[]>(["/api/classes"], (oldClasses) =>
         oldClasses
           ? oldClasses.map((c) => (c.id === cls.id ? updatedClass : c))
           : []
@@ -745,12 +740,8 @@ function EditClassModal({
                     that predate the program hierarchy */}
                 <ProgramSelectField control={form.control} allowNone />
                 {/* Teachers are picked from registered records instead of
-                    free-typed; legacy classes keep their old name as a hint
-                    until they are linked to a record */}
-                <TeacherSelectField
-                  control={form.control}
-                  legacyName={cls.teacherId ? undefined : cls.teacher}
-                />
+                    free-typed */}
+                <TeacherSelectField control={form.control} />
                 {/* Start Time / End Time + duration */}
                 <ClassTimeFields />
               <div className="flex flex-col gap-4 sm:flex-row">
@@ -856,7 +847,7 @@ function EditClassModal({
 }
 
 // Filtering logic
-const useClassFilters = (classes: Class[] | undefined) => {
+const useClassFilters = (classes: ClassWithTeacher[] | undefined) => {
   const [filters, setFilters] = useState<ClassFilters>({
     search: "",
     hour: "all",
@@ -940,7 +931,7 @@ function ClassCard({
   onSelect,
   students,
 }: {
-  cls: Class;
+  cls: ClassWithTeacher;
   program?: ProgramWithCount | null;
   studentClasses: StudentClass[];
   onClassChange: () => void;
@@ -1105,16 +1096,12 @@ function ClassCard({
               Teacher
             </p>
             <p className="mt-0.5 truncate text-sm font-semibold">
-              {cls.teacherId ? (
-                <Link
-                  href={`/teachers/${cls.teacherId}${origin}`}
-                  className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                >
-                  {cls.teacher}
-                </Link>
-              ) : (
-                cls.teacher
-              )}
+              <Link
+                href={`/teachers/${cls.teacherId}${origin}`}
+                className="outline-none transition-colors hover:text-primary focus-visible:underline"
+              >
+                {cls.teacher}
+              </Link>
             </p>
           </div>
 
@@ -1221,7 +1208,7 @@ export default function ClassesClient() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [addClassOpen, setAddClassOpen] = useState(false);
 
-  const { data: classes = [], isLoading: classesLoading } = useQuery<Class[]>({
+  const { data: classes = [], isLoading: classesLoading } = useQuery<ClassWithTeacher[]>({
     queryKey: ["/api/classes"],
     queryFn: async () => {
       const res = await fetch("/api/classes", { cache: "no-store" });
@@ -1268,7 +1255,7 @@ export default function ClassesClient() {
     // Wait for the program list so categorized classes can't briefly vanish.
     if (filters.program !== "all" || programsLoading) return null;
 
-    const buckets = new Map<string, Class[]>();
+    const buckets = new Map<string, ClassWithTeacher[]>();
     for (const cls of filteredClasses) {
       const key = cls.programId ?? "none";
       const bucket = buckets.get(key);
@@ -1276,7 +1263,7 @@ export default function ClassesClient() {
       else buckets.set(key, [cls]);
     }
 
-    const groups: Array<{ key: string; label: string; classes: Class[] }> = [];
+    const groups: Array<{ key: string; label: string; classes: ClassWithTeacher[] }> = [];
     const handled = new Set<string>();
     for (const program of programs) {
       const bucket = buckets.get(program.id);
@@ -1356,7 +1343,7 @@ export default function ClassesClient() {
       }
 
       // Optimistically update the cache
-      queryClient.setQueryData<Class[]>(["/api/classes"], (oldClasses) =>
+      queryClient.setQueryData<ClassWithTeacher[]>(["/api/classes"], (oldClasses) =>
         oldClasses ? oldClasses.filter((c) => !selectedClassIds.includes(c.id)) : []
       );
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { classes, programs, teachers, insertClassSchema } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
 export async function GET(
@@ -20,8 +20,9 @@ export async function GET(
     }
 
     const cls = await db
-      .select()
+      .select({ ...getTableColumns(classes), teacher: teachers.name })
       .from(classes)
+      .innerJoin(teachers, eq(classes.teacherId, teachers.id))
       .where(eq(classes.id, id))
       .limit(1);
 
@@ -92,21 +93,14 @@ export async function PATCH(
       }
     }
 
-    // The class must reference a registered teacher record; the free-text
-    // display name is always derived from that record so class cards, search
-    // and fee reports can never drift from the teacher roster.
-    const teacherId = result.data.teacherId;
-    if (!teacherId) {
-      return NextResponse.json(
-        { error: "Teacher is required" },
-        { status: 400 }
-      );
-    }
-
+    // The class must reference a registered teacher record: the row stores
+    // only the FK, and the display name is joined from that record on every
+    // read so class cards, search and fee reports can never drift from the
+    // teacher roster.
     const teacher = await db
       .select({ id: teachers.id, name: teachers.name })
       .from(teachers)
-      .where(eq(teachers.id, teacherId))
+      .where(eq(teachers.id, result.data.teacherId))
       .limit(1);
 
     if (teacher.length === 0) {
@@ -118,7 +112,7 @@ export async function PATCH(
 
     const updated = await db
       .update(classes)
-      .set({ ...result.data, teacher: teacher[0].name })
+      .set(result.data)
       .where(eq(classes.id, id))
       .returning();
 
@@ -135,7 +129,8 @@ export async function PATCH(
       console.error("Failed to create notification for class update:", error);
     }
 
-    return NextResponse.json(updated[0]);
+    // Keep the response shape identical to GET (row + `teacher` display name).
+    return NextResponse.json({ ...updated[0], teacher: teacher[0].name });
   } catch (error) {
     console.error("Update class error:", error);
     return NextResponse.json(

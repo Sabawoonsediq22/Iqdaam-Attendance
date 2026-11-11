@@ -19,7 +19,7 @@ import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
 import { formatTimeRange } from "@/lib/time";
 import { toast } from "sonner";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
-import type { Class, Student, StudentClass } from "@/lib/schema";
+import type { ClassWithTeacher, Student, StudentClass } from "@/lib/schema";
 import { BookOpen, Loader2, UserPlus } from "lucide-react";
 
 type EnrollStudentModalProps = {
@@ -70,9 +70,11 @@ export default function EnrollStudentModal({
     enabled: open && pickingStudents,
   });
 
-  const { data: classes = [], isLoading: classesLoading } = useQuery<Class[]>({
+  const { data: classes = [], isLoading: classesLoading } = useQuery<
+    ClassWithTeacher[]
+  >({
     queryKey: ["/api/classes"],
-    queryFn: () => fetchJson<Class[]>("/api/classes"),
+    queryFn: () => fetchJson<ClassWithTeacher[]>("/api/classes"),
     enabled: open && !pickingStudents,
   });
 

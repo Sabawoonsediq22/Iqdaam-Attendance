@@ -25,16 +25,16 @@ import {
 import { Check, ChevronsUpDown, Clock, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
-import type { Class } from "@/lib/schema";
+import type { ClassWithTeacher } from "@/lib/schema";
 
 interface AttendanceClassSelectorProps {
-  classes: Class[];
+  classes: ClassWithTeacher[];
   selectedClass: string;
   onClassChange: (classId: string) => void;
 }
 
 interface CommandContentProps {
-  classes: Class[];
+  classes: ClassWithTeacher[];
   selectedClass: string;
   onClassChange: (classId: string) => void;
   setOpen: (open: boolean) => void;

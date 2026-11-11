@@ -20,9 +20,9 @@ const emptyToNull = (value: string | null | undefined) =>
 
 /**
  * PATCH /api/teachers/:id
- * Partially updates a teacher (admin only). When the name changes, the
- * denormalized `classes.teacher` display snapshot is kept in sync so every
- * class card, search result and fee record shows the new name at once.
+ * Partially updates a teacher (admin only). Class display names are joined
+ * from this record at read time, so a rename shows up on every class card,
+ * search result and fee record without any extra bookkeeping.
  */
 export async function PATCH(
   request: NextRequest,
@@ -151,18 +151,6 @@ export async function PATCH(
       .set({ ...data, updatedAt: new Date() })
       .where(eq(teachers.id, id))
       .returning();
-
-    // Keep the class display snapshot aligned with the new name.
-    if (data.name !== undefined && data.name !== existing[0].name) {
-      try {
-        await db
-          .update(classes)
-          .set({ teacher: updated[0].name })
-          .where(eq(classes.teacherId, id));
-      } catch (error) {
-        console.error("Failed to sync class teacher names:", error);
-      }
-    }
 
     // Create notification
     try {

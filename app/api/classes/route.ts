@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { classes, programs, teachers, users, insertClassSchema } from "@/lib/schema";
-import { eq, desc } from "drizzle-orm";
+import { desc, eq, getTableColumns } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
 export async function GET() {
@@ -16,8 +16,9 @@ export async function GET() {
     // For now, show all classes to authenticated users
     // TODO: Implement class assignment system for teachers
     const result = await db
-      .select()
+      .select({ ...getTableColumns(classes), teacher: teachers.name })
       .from(classes)
+      .innerJoin(teachers, eq(classes.teacherId, teachers.id))
       .orderBy(desc(classes.createdAt));
     return NextResponse.json(result);
   } catch (error) {
@@ -64,21 +65,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // The class must reference a registered teacher record; the free-text
-    // display name is always derived from that record so class cards, search
-    // and fee reports can never drift from the teacher roster.
-    const teacherId = result.data.teacherId;
-    if (!teacherId) {
-      return NextResponse.json(
-        { error: "Teacher is required" },
-        { status: 400 }
-      );
-    }
-
+    // The class must reference a registered teacher record: the row stores
+    // only the FK, and the display name is joined from that record on every
+    // read so class cards, search and fee reports can never drift from the
+    // teacher roster.
     const teacher = await db
       .select({ id: teachers.id, name: teachers.name })
       .from(teachers)
-      .where(eq(teachers.id, teacherId))
+      .where(eq(teachers.id, result.data.teacherId))
       .limit(1);
 
     if (teacher.length === 0) {
@@ -90,7 +84,7 @@ export async function POST(request: NextRequest) {
 
     const newClass = await db
       .insert(classes)
-      .values({ ...result.data, teacher: teacher[0].name })
+      .values(result.data)
       .returning();
 
     // Create notification for all admin users
@@ -116,7 +110,11 @@ export async function POST(request: NextRequest) {
       console.error("Failed to create notification for class creation:", error);
     }
 
-    return NextResponse.json(newClass[0], { status: 201 });
+    // Keep the response shape identical to GET (row + `teacher` display name).
+    return NextResponse.json(
+      { ...newClass[0], teacher: teacher[0].name },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("Create class error:", error);
     return NextResponse.json(

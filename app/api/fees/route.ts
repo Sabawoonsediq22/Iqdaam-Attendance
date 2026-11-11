@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { fees, students, classes } from "@/lib/schema";
+import { fees, students, classes, teachers } from "@/lib/schema";
 import { insertFeeSchema } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
@@ -50,11 +50,12 @@ export async function GET(request: NextRequest) {
         studentName: students.name,
         fatherName: students.fatherName,
         className: classes.name,
-        teacherName: classes.teacher,
+        teacherName: teachers.name,
       })
       .from(fees)
       .innerJoin(students, eq(fees.studentId, students.id))
-      .innerJoin(classes, eq(fees.classId, classes.id));
+      .innerJoin(classes, eq(fees.classId, classes.id))
+      .innerJoin(teachers, eq(classes.teacherId, teachers.id));
 
     if (studentId && classId) {
       data = (await baseQuery.where(
