@@ -71,6 +71,7 @@ type FeeWithDetails = {
   classId: string;
   feeToBePaid: string;
   feePaid: string | null;
+  discount: string | null;
   feeUnpaid: string | null;
   paymentDate: Date | null;
   createdAt: Date;

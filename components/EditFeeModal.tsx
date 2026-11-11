@@ -34,6 +34,7 @@ type FeeWithDetails = {
   classId: string;
   feeToBePaid: string;
   feePaid: string | null;
+  discount: string | null;
   feeUnpaid: string | null;
   paymentDate: Date | null;
   createdAt: Date;
@@ -62,9 +63,8 @@ export default function EditFeeModal({
   const form = useForm<UpdateFee>({
     resolver: zodResolver(updateFeeSchema),
     defaultValues: {
-      feeToBePaid: "",
       feePaid: "",
-      feeUnpaid: "",
+      discount: "",
       paymentDate: "",
     },
   });
@@ -73,15 +73,25 @@ export default function EditFeeModal({
   useEffect(() => {
     if (fee) {
       form.reset({
-        feeToBePaid: fee.feeToBePaid || "",
         feePaid: fee.feePaid || "",
-        feeUnpaid: fee.feeUnpaid || "",
+        discount: fee.discount || "",
         paymentDate: fee.paymentDate
           ? fee.paymentDate.toISOString().split("T")[0]
           : "",
       });
     }
   }, [fee, form]);
+
+  const watchedFeePaid = form.watch("feePaid");
+  const watchedDiscount = form.watch("discount");
+  const payableAmount = Math.max(
+    parseFloat(fee?.feeToBePaid || "0") - parseFloat(watchedDiscount || "0"),
+    0
+  );
+  const calculatedUnpaid = Math.max(
+    payableAmount - parseFloat(watchedFeePaid || "0"),
+    0
+  );
 
   const onSubmit = async (data: UpdateFee) => {
     if (!fee) return;
@@ -147,13 +157,13 @@ export default function EditFeeModal({
           <div className="flex items-center gap-2">
             <GraduationCap className="h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              Class: {fee.className} | Teacher: {fee.teacherName}
+              Class: {fee.className} | Program | Teacher: {fee.teacherName}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <DollarSign className="h-4 w-4 shrink-0 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              Total Fee: {parseFloat(fee.feeToBePaid).toLocaleString()}؋
+              Class Fee: {parseFloat(fee.feeToBePaid).toLocaleString()}؋
             </p>
           </div>
         </div>
@@ -161,17 +171,35 @@ export default function EditFeeModal({
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
           <div className="space-y-4 border bg-muted/30 p-4 rounded shadow">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-md border bg-background p-3">
+                <p className="text-xs text-muted-foreground">Class Fee</p>
+                <p className="text-sm font-medium">
+                  {parseFloat(fee.feeToBePaid).toLocaleString()}؋
+                </p>
+              </div>
+              <div className="rounded-md border bg-background p-3">
+                <p className="text-xs text-muted-foreground">Amount Unpaid</p>
+                <p className="text-sm font-medium text-destructive">
+                  {calculatedUnpaid.toLocaleString(undefined, {
+                    minimumFractionDigits: 0,
+                    maximumFractionDigits: 2,
+                  })}؋
+                </p>
+              </div>
+            </div>
             <FormField
               control={form.control}
-              name="feeToBePaid"
+              name="discount"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Fee Amount</FormLabel>
+                  <FormLabel>Discount</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
                       step="0.01"
-                      placeholder="Enter fee amount (؋)"
+                      min="0"
+                      placeholder="Enter discount (؋)"
                       {...field}
                       value={field.value || ""}
                       onChange={(e) => field.onChange(e.target.value)}
@@ -191,27 +219,8 @@ export default function EditFeeModal({
                     <Input
                       type="number"
                       step="0.01"
+                      min="0"
                       placeholder="Enter amount paid (؋)"
-                      {...field}
-                      value={field.value || ""}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="feeUnpaid"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Amount Unpaid</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      placeholder="Enter amount unpaid (؋)"
                       {...field}
                       value={field.value || ""}
                       onChange={(e) => field.onChange(e.target.value)}

@@ -148,6 +148,13 @@
       "when": 1794040772576,
       "tag": "0020_yielding_quicksilver",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794041080000,
+      "tag": "0021_add_fee_discount",
+      "breakpoints": true
     }
   ]
 }

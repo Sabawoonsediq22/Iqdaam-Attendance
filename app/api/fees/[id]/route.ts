@@ -27,6 +27,7 @@ export async function GET(
         classId: fees.classId,
         feeToBePaid: fees.feeToBePaid,
         feePaid: fees.feePaid,
+        discount: fees.discount,
         feeUnpaid: fees.feeUnpaid,
         paymentDate: fees.paymentDate,
         createdAt: fees.createdAt,
@@ -75,7 +76,7 @@ export async function PUT(
       );
     }
 
-    // Get current fee to calculate feeUnpaid if needed
+    // Get current fee to calculate derived values
     const currentFee = await db
       .select()
       .from(fees)
@@ -86,29 +87,45 @@ export async function PUT(
       return NextResponse.json({ error: "Fee not found" }, { status: 404 });
     }
 
-    const { feeToBePaid, feePaid, feeUnpaid, paymentDate } = result.data;
+    const { feeToBePaid, feePaid, discount, paymentDate } = result.data;
 
-    // Use the provided feeToBePaid or current one
     const finalFeeToBePaid =
       feeToBePaid != null && feeToBePaid !== ""
-        ? feeToBePaid
-        : currentFee[0].feeToBePaid;
+        ? parseFloat(feeToBePaid)
+        : parseFloat(currentFee[0].feeToBePaid);
+    const finalDiscount =
+      discount != null && discount !== ""
+        ? parseFloat(discount)
+        : parseFloat(currentFee[0].discount || "0");
+    const finalFeePaid =
+      feePaid != null && feePaid !== ""
+        ? parseFloat(feePaid)
+        : parseFloat(currentFee[0].feePaid || "0");
 
-    // Calculate feeUnpaid if not provided
-    const calculatedFeeUnpaid =
-      feeUnpaid != null && feeUnpaid !== ""
-        ? feeUnpaid
-        : feePaid != null && feePaid !== ""
-        ? (parseFloat(finalFeeToBePaid) - parseFloat(feePaid!)).toFixed(2)
-        : currentFee[0].feeUnpaid;
+    if (finalDiscount > finalFeeToBePaid) {
+      return NextResponse.json(
+        { error: "Discount cannot exceed the fee amount" },
+        { status: 400 }
+      );
+    }
+    if (finalFeePaid > finalFeeToBePaid - finalDiscount) {
+      return NextResponse.json(
+        { error: "Amount paid cannot exceed the payable amount" },
+        { status: 400 }
+      );
+    }
+
+    const payable = Math.max(finalFeeToBePaid - finalDiscount, 0);
+    const calculatedFeeUnpaid = Math.max(payable - finalFeePaid, 0);
 
     const updatedFee = await db
       .update(fees)
       .set({
-        ...(feeToBePaid != null && { feeToBePaid }),
-        ...(feePaid != null && { feePaid }),
-        ...(feeUnpaid != null && { feeUnpaid: calculatedFeeUnpaid }),
-        ...(paymentDate != null && { paymentDate }),
+        feeToBePaid: finalFeeToBePaid.toFixed(2),
+        feePaid: finalFeePaid.toFixed(2),
+        discount: finalDiscount.toFixed(2),
+        feeUnpaid: calculatedFeeUnpaid.toFixed(2),
+        ...(paymentDate != null && paymentDate !== "" && { paymentDate }),
       })
       .where(eq(fees.id, id))
       .returning();

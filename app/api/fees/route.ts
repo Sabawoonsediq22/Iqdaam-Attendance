@@ -12,6 +12,7 @@ type FeeWithDetails = {
   classId: string;
   feeToBePaid: string;
   feePaid: string | null;
+  discount: string | null;
   feeUnpaid: string | null;
   paymentDate: Date | null;
   createdAt: Date;
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
         classId: fees.classId,
         feeToBePaid: fees.feeToBePaid,
         feePaid: fees.feePaid,
+        discount: fees.discount,
         feeUnpaid: fees.feeUnpaid,
         paymentDate: fees.paymentDate,
         createdAt: fees.createdAt,
@@ -97,16 +99,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { studentId, classId, feeToBePaid, feePaid, feeUnpaid, paymentDate } =
+    const { studentId, classId, feeToBePaid, feePaid, discount, paymentDate } =
       result.data;
 
-    // Calculate feeUnpaid if not provided
-    const calculatedFeeUnpaid =
-      feeUnpaid !== undefined && feeUnpaid !== ""
-        ? feeUnpaid
-        : feePaid
-        ? (parseFloat(feeToBePaid) - parseFloat(feePaid)).toFixed(2)
-        : feeToBePaid;
+    const normalizedFeeToBePaid = parseFloat(feeToBePaid || "0");
+    const normalizedDiscount =
+      discount != null && discount !== "" ? parseFloat(discount) : 0;
+    const normalizedFeePaid =
+      feePaid != null && feePaid !== "" ? parseFloat(feePaid) : 0;
 
     // Check if fee already exists for this student and class
     const existingFee = await db
@@ -116,24 +116,25 @@ export async function POST(request: NextRequest) {
       .limit(1);
 
     if (existingFee.length > 0) {
-      // Update existing fee by adding to feeToBePaid
+      // Update existing fee by adding amounts; discount is overridden when provided.
       const currentFee = existingFee[0];
       const newFeeToBePaid =
-        parseFloat(currentFee.feeToBePaid) + parseFloat(feeToBePaid);
-      const newFeePaid = feePaid
-        ? parseFloat(currentFee.feePaid || "0") + parseFloat(feePaid)
-        : parseFloat(currentFee.feePaid || "0");
-      const newFeeUnpaid =
-        calculatedFeeUnpaid !== undefined
-          ? calculatedFeeUnpaid
-          : (newFeeToBePaid - newFeePaid).toFixed(2);
+        parseFloat(currentFee.feeToBePaid) + normalizedFeeToBePaid;
+      const newFeePaid = parseFloat(currentFee.feePaid || "0") + normalizedFeePaid;
+      const newDiscount =
+        discount !== undefined && discount !== ""
+          ? normalizedDiscount
+          : parseFloat(currentFee.discount || "0");
+      const payable = Math.max(newFeeToBePaid - newDiscount, 0);
+      const newFeeUnpaid = Math.max(payable - newFeePaid, 0);
 
       const updatedFee = await db
         .update(fees)
         .set({
           feeToBePaid: newFeeToBePaid.toFixed(2),
-          ...(feePaid && { feePaid: newFeePaid.toFixed(2) }),
-          feeUnpaid: newFeeUnpaid,
+          feePaid: newFeePaid.toFixed(2),
+          discount: newDiscount.toFixed(2),
+          feeUnpaid: newFeeUnpaid.toFixed(2),
           ...(paymentDate && { paymentDate }),
         })
         .where(eq(fees.id, existingFee[0].id))
@@ -166,11 +167,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(updatedFee[0], { status: 200 });
     } else {
       // Create new fee
+      const payable = Math.max(normalizedFeeToBePaid - normalizedDiscount, 0);
+      const calculatedFeeUnpaid = Math.max(payable - normalizedFeePaid, 0);
       const newFee = await db
         .insert(fees)
         .values({
-          ...result.data,
-          feeUnpaid: calculatedFeeUnpaid,
+          studentId,
+          classId,
+          feeToBePaid: normalizedFeeToBePaid.toFixed(2),
+          feePaid: normalizedFeePaid.toFixed(2),
+          discount: normalizedDiscount.toFixed(2),
+          feeUnpaid: calculatedFeeUnpaid.toFixed(2),
+          paymentDate,
         })
         .returning();
 

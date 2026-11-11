@@ -228,6 +228,9 @@ export const fees = pgTable(
       scale: 2,
     }).notNull(),
     feePaid: decimal("fee_paid", { precision: 10, scale: 2 }),
+    discount: decimal("discount", { precision: 10, scale: 2 })
+      .notNull()
+      .default("0"),
     feeUnpaid: decimal("fee_unpaid", { precision: 10, scale: 2 }),
     paymentDate: date("payment_date"),
     createdAt: timestamp("created_at")
@@ -598,6 +601,22 @@ export const insertFeeSchema = createInsertSchema(fees, {
           message: "Amount paid is too large",
         }
       ),
+  discount: (schema) =>
+    schema
+      .optional()
+      .refine(
+        (val) => val === undefined || val === "" || parseFloat(val) >= 0,
+        {
+          message: "Discount must be non-negative",
+        }
+      )
+      .refine(
+        (val) =>
+          val === undefined || val === "" || parseFloat(val) <= 99999999.99,
+        {
+          message: "Discount is too large",
+        }
+      ),
   feeUnpaid: (schema) =>
     schema
       .optional()
@@ -631,20 +650,33 @@ export const insertFeeSchema = createInsertSchema(fees, {
     id: true,
     createdAt: true,
   })
-  .refine(
-    (data) => {
-      if (data.feePaid && data.feePaid !== "") {
-        const paid = parseFloat(data.feePaid);
-        const total = parseFloat(data.feeToBePaid);
-        return paid <= total;
-      }
-      return true;
-    },
-    {
-      message: "Amount paid cannot exceed the fee amount",
-      path: ["feePaid"],
+  .superRefine((data, ctx) => {
+    const total = parseFloat(data.feeToBePaid || "0");
+    const paid =
+      data.feePaid != null && data.feePaid !== ""
+        ? parseFloat(data.feePaid)
+        : 0;
+    const discount =
+      data.discount != null && data.discount !== ""
+        ? parseFloat(data.discount)
+        : 0;
+
+    if (discount > total) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Discount cannot exceed the fee amount",
+        path: ["discount"],
+      });
     }
-  );
+
+    if (paid > total - discount) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Amount paid cannot exceed the payable amount",
+        path: ["feePaid"],
+      });
+    }
+  });
 
 export const updateFeeSchema = createInsertSchema(fees, {
   feeToBePaid: (schema) =>
@@ -677,6 +709,22 @@ export const updateFeeSchema = createInsertSchema(fees, {
           val === undefined || val === "" || parseFloat(val) <= 99999999.99,
         {
           message: "Amount paid is too large",
+        }
+      ),
+  discount: (schema) =>
+    schema
+      .optional()
+      .refine(
+        (val) => val === undefined || val === "" || parseFloat(val) >= 0,
+        {
+          message: "Discount must be non-negative",
+        }
+      )
+      .refine(
+        (val) =>
+          val === undefined || val === "" || parseFloat(val) <= 99999999.99,
+        {
+          message: "Discount is too large",
         }
       ),
   feeUnpaid: (schema) =>

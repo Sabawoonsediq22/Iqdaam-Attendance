@@ -31,6 +31,7 @@ type FeeWithDetails = {
   classId: string;
   feeToBePaid: string;
   feePaid: string | null;
+  discount: string | null;
   feeUnpaid: string | null;
   paymentDate: Date | null;
   createdAt: Date;
@@ -46,6 +47,7 @@ type FeeApiResponse = {
   classId: string;
   feeToBePaid: string;
   feePaid: string | null;
+  discount: string | null;
   feeUnpaid: string | null;
   paymentDate: string | null;
   createdAt: string;
@@ -300,6 +302,9 @@ export default function FeesPage() {
                       <div className="flex flex-wrap gap-2 sm:gap-4 text-sm">
                         <span className="whitespace-nowrap">
                           Fee: {fee.feeToBePaid} ؋
+                        </span>
+                        <span className="whitespace-nowrap">
+                          Discount: {fee.discount || "0"} ؋
                         </span>
                         <span className="whitespace-nowrap">
                           Paid: {fee.feePaid || "0"} ؋
