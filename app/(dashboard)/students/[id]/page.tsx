@@ -981,7 +981,20 @@ export default function StudentProfilePage() {
             <div className="space-y-3">
               {enrolledClasses.map((cls) => {
                 const fee = fees.find((f) => f.classId === cls.id);
-                const isPaid = fee && parseFloat(fee.feePaid || "0") > 0;
+                const paid = fee ? parseFloat(fee.feePaid || "0") : 0;
+                const unpaid = fee ? parseFloat(fee.feeUnpaid || "0") : 0;
+                // Paid = fully settled; Partial = money in but balance due.
+                const partial = paid > 0 && unpaid > 0;
+                const feeLabel = partial
+                  ? "Partial"
+                  : paid > 0
+                    ? "Paid"
+                    : "Pending";
+                const feeVariant = partial
+                  ? "info"
+                  : paid > 0
+                    ? "success"
+                    : "warning";
                 return (
                   <div key={cls.id} className="rounded-lg border bg-card p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -991,11 +1004,8 @@ export default function StudentProfilePage() {
                             {cls.name}
                           </h4>
                           {fee && (
-                            <Badge
-                              variant={isPaid ? "success" : "warning"}
-                              className="shrink-0"
-                            >
-                              {isPaid ? "Paid" : "Pending"}
+                            <Badge variant={feeVariant} className="shrink-0">
+                              {feeLabel}
                             </Badge>
                           )}
                         </div>

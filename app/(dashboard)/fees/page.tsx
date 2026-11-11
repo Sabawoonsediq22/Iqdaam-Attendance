@@ -109,6 +109,24 @@ export default function FeesPage() {
     );
   };
 
+  /**
+   * Paid/Partial/Pending badge for a fee row. `feePaid` is a decimal string
+   * and "0" is truthy in JavaScript, so amounts are compared numerically —
+   * the same rule the status filter and the student profile page use.
+   * Partial = money was paid but a balance is still due.
+   */
+  const renderPaidBadge = (fee: FeeWithDetails) => {
+    const paid = parseFloat(fee.feePaid || "0") > 0;
+    const partial = paid && parseFloat(fee.feeUnpaid || "0") > 0;
+    const label = partial ? "Partial" : paid ? "Paid" : "Pending";
+    const variant = partial ? "info" : paid ? "success" : "warning";
+    return (
+      <Badge variant={variant} className="whitespace-nowrap">
+        {label}
+      </Badge>
+    );
+  };
+
   const handleEditFee = (fee: FeeWithDetails) => {
     setSelectedFee(fee);
     setIsEditModalOpen(true);
@@ -285,12 +303,7 @@ export default function FeesPage() {
                           >
                             {fee.className}
                           </Badge>
-                          <Badge
-                          variant={fee.feePaid ? "success" : "warning"}
-                          className="whitespace-nowrap"
-                        >
-                          {fee.feePaid ? "Paid" : "Pending"}
-                        </Badge>
+                          {renderPaidBadge(fee)}
                         </div>
                         <Button
                           variant="outline"
