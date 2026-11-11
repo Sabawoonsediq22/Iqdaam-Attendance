@@ -42,7 +42,7 @@ import {
 import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import OfflineIndicator from "@/components/OfflineIndicator";
-import { isAfter, startOfDay, format } from "date-fns";
+import { isAfter, startOfDay, format, parseISO } from "date-fns";
 import { getStudentAvatarSrc } from "@/lib/utils";
 
 function AttendancePageContent() {
@@ -54,6 +54,13 @@ function AttendancePageContent() {
   const [localAttendance, setLocalAttendance] = useState<
     Record<string, "present" | "absent" | "late">
   >({});
+  // Which class + date the pending (unsaved) marks were made for. Initialised
+  // to the starting state — no class resolves on the first render, so there
+  // are no marks to drop at that point.
+  const [marksContext, setMarksContext] = useState({
+    classId: "",
+    date: selectedDate,
+  });
 
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -80,6 +87,34 @@ function AttendancePageContent() {
     (urlClassId && classes.some((cls) => cls.id === urlClassId)
       ? urlClassId
       : "");
+
+  // The class on screen (undefined until one resolves) and its start date —
+  // attendance for a class can only be recorded from that date onward.
+  const selectedClassData = classes.find((c) => c.id === selectedClass);
+  const classStartDate = selectedClassData?.startDate;
+
+  // Keep the picked date inside the class's allowed range: when it falls
+  // before the class starts (typed manually, or the class picked after the
+  // date), snap it forward to the start date. Done while rendering — the
+  // committed state is therefore always within range, no effect needed.
+  if (selectedDate && classStartDate && selectedDate < classStartDate) {
+    setSelectedDate(classStartDate);
+  }
+
+  // Pending marks only apply to the class + date they were made for. When
+  // either changes (class picked, date moved, date clamped above), drop them
+  // — otherwise saving would file them under the new class/date, and they
+  // would override the new date's records in the student list. Render-time
+  // sync like the clamp, so the committed state is always consistent.
+  if (
+    marksContext.classId !== selectedClass ||
+    marksContext.date !== selectedDate
+  ) {
+    setMarksContext({ classId: selectedClass, date: selectedDate });
+    if (Object.keys(localAttendance).length > 0) {
+      setLocalAttendance({});
+    }
+  }
 
   const { data: students = [], isLoading: isStudentsLoading } = useQuery<
     Student[]
@@ -202,6 +237,19 @@ function AttendancePageContent() {
       return;
     }
 
+    // Attendance cannot be recorded before the class's start date (the date
+    // input's min and the render-time clamp already prevent this — this
+    // guard keeps the rule enforced if either ever changes).
+    if (classStartDate && selectedDate < classStartDate) {
+      toast.error("Class Hasn't Started Yet", {
+        description: `Attendance for this class can only be taken from ${format(
+          parseISO(classStartDate),
+          "MMMM d, yyyy"
+        )}.`,
+      });
+      return;
+    }
+
     // Check if attendance has already been taken for this date/class
     if (isAttendanceAlreadyTaken && !hasPendingChanges) {
       toast.error("Attendance Already Taken", {
@@ -266,8 +314,6 @@ function AttendancePageContent() {
     }
   };
 
-  const selectedClassData = classes.find((c) => c.id === selectedClass);
-
   return (
     <TooltipProvider>
       <div className="space-y-6">
@@ -300,6 +346,7 @@ function AttendancePageContent() {
               id="attendance-date"
               type="date"
               value={selectedDate}
+              min={classStartDate}
               onChange={(e) => setSelectedDate(e.target.value)}
               className="w-full"
             />

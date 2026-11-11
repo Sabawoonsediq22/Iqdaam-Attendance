@@ -47,7 +47,13 @@ import type {
   Student,
   StudentClass,
 } from "@/lib/schema";
-import { eachDayOfInterval, endOfMonth, format, startOfMonth } from "date-fns";
+import {
+  eachDayOfInterval,
+  endOfMonth,
+  format,
+  parseISO,
+  startOfMonth,
+} from "date-fns";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import {
   AlertTriangle,
@@ -264,6 +270,16 @@ export default function StudentProfilePage() {
     selectedClass ||
     (enrolledClasses.length > 0 ? enrolledClasses[0].id : "");
 
+  // Start date of the class the attendance view is scoped to — days before
+  // it can never hold a record, so the calendar shows them as N/A instead of
+  // an empty "No record" tile.
+  const selectedClassStartDate = enrolledClasses.find(
+    (cls) => cls.id === effectiveSelectedClass
+  )?.startDate;
+  const classStartLabel = selectedClassStartDate
+    ? format(parseISO(selectedClassStartDate), "MMM d, yyyy")
+    : "";
+
   const getClassName = (classId: string) =>
     classes.find((c) => c.id === classId)?.name ?? "Unknown Class";
 
@@ -378,11 +394,15 @@ export default function StudentProfilePage() {
         date,
         dateStr,
         status: record?.status || null,
+        // The class hadn't started yet — attendance can't exist for it.
+        beforeStart: Boolean(
+          selectedClassStartDate && dateStr < selectedClassStartDate
+        ),
         dayName: format(date, "EEE"),
         dayNumber: format(date, "d"),
       };
     });
-  }, [attendance, effectiveSelectedClass, selectedMonth]);
+  }, [attendance, effectiveSelectedClass, selectedMonth, selectedClassStartDate]);
 
   const monthlyStats = useMemo(() => {
     let present = 0;
@@ -745,7 +765,8 @@ export default function StudentProfilePage() {
                 </div>
               </div>
 
-              {/* Calendar — Fridays are the school weekend and hidden */}
+              {/* Calendar — Fridays are the school weekend and hidden;
+                  days before the class start date render as N/A */}
               <div>
                 <h3 className="mb-3 text-sm font-semibold">
                   {format(selectedMonth, "MMMM yyyy")} —{" "}
@@ -754,33 +775,53 @@ export default function StudentProfilePage() {
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
                   {monthlyAttendance
                     .filter((day) => day.date.getDay() !== 5)
-                    .map((day) => (
-                      <div
-                        key={day.dateStr}
-                        className={cn(
-                          "flex flex-col items-center gap-1 rounded-lg border p-2.5 text-center",
-                          day.status
-                            ? statusTile[day.status]
-                            : "border-border bg-muted/40 text-muted-foreground"
-                        )}
-                      >
-                        <span className="text-xs font-medium">
-                          {day.dayName}
-                        </span>
-                        <span className="text-sm font-semibold leading-none">
-                          {day.dayNumber}
-                        </span>
-                        <span
+                    .map((day) => {
+                      // A day before the class start date can never hold a
+                      // record: grey it out as N/A rather than showing the
+                      // misleading "No record" state (an existing record,
+                      // if any, still wins so history stays visible).
+                      const isNotApplicable = day.beforeStart && !day.status;
+                      return (
+                        <div
+                          key={day.dateStr}
+                          title={
+                            isNotApplicable
+                              ? `Class starts ${classStartLabel}`
+                              : undefined
+                          }
                           className={cn(
-                            "size-2 rounded-full",
-                            day.status
-                              ? statusDot[day.status]
-                              : "border border-border bg-transparent"
+                            "flex flex-col items-center gap-1 rounded-lg border p-2.5 text-center",
+                            isNotApplicable
+                              ? "border-dashed border-border/70 bg-muted/20 text-muted-foreground/50"
+                              : day.status
+                              ? statusTile[day.status]
+                              : "border-border bg-muted/40 text-muted-foreground"
                           )}
-                          aria-hidden
-                        />
-                      </div>
-                    ))}
+                        >
+                          <span className="text-xs font-medium">
+                            {day.dayName}
+                          </span>
+                          <span className="text-sm font-semibold leading-none">
+                            {day.dayNumber}
+                          </span>
+                          {isNotApplicable ? (
+                            <span className="text-[10px] font-semibold leading-none">
+                              N/A
+                            </span>
+                          ) : (
+                            <span
+                              className={cn(
+                                "size-2 rounded-full",
+                                day.status
+                                  ? statusDot[day.status]
+                                  : "border border-border bg-transparent"
+                              )}
+                              aria-hidden
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
 
                 {/* Legend */}
@@ -803,6 +844,13 @@ export default function StudentProfilePage() {
                       aria-hidden
                     />
                     No record
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="size-2 rounded-sm border border-dashed border-muted-foreground/60"
+                      aria-hidden
+                    />
+                    Not started
                   </span>
                 </div>
               </div>

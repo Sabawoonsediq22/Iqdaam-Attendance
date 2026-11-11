@@ -14,7 +14,6 @@ import {
   FileText,
   Users,
   WifiOff,
-  BookOpenCheck,
   Loader2,
   CheckCircle,
   User,
@@ -1041,14 +1040,11 @@ function ClassCard({
       <CardHeader className="pb-4">
         <CardTitle className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <BookOpenCheck className="h-5 w-5" />
-            </div>
             <div>
               <p className="text-lg font-semibold">{cls.name}</p>
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {program && (
-                  <Badge variant="outline" className="text-primary">
+                  <Badge variant="outline" className="text-primary" title={program.name}>
                     {program.name}
                   </Badge>
                 )}
