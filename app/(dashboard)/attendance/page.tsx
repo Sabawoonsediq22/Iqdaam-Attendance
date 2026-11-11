@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
@@ -61,6 +61,9 @@ function AttendancePageContent() {
     classId: "",
     date: selectedDate,
   });
+  // Bumped whenever pending marks are dropped — the toast itself fires from
+  // an effect below, since side effects aren't safe during render.
+  const [discardCount, setDiscardCount] = useState(0);
 
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -113,8 +116,20 @@ function AttendancePageContent() {
     setMarksContext({ classId: selectedClass, date: selectedDate });
     if (Object.keys(localAttendance).length > 0) {
       setLocalAttendance({});
+      setDiscardCount((count) => count + 1);
     }
   }
+
+  // A class/date switch discards any unsaved marks — surface it so the loss
+  // doesn't go unnoticed (keyed off the counter, so it fires exactly once
+  // per real drop, never on mount).
+  useEffect(() => {
+    if (discardCount > 0) {
+      toast.info("Unsaved attendance changes discarded", {
+        description: "Marks don't carry over when you switch class or date.",
+      });
+    }
+  }, [discardCount]);
 
   const { data: students = [], isLoading: isStudentsLoading } = useQuery<
     Student[]
