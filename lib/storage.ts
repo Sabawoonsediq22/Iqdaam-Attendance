@@ -16,7 +16,7 @@ import {
 } from "./schema";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { eq, and, SQL } from "drizzle-orm";
+import { eq, and, sql, SQL } from "drizzle-orm";
 
 let db: ReturnType<typeof drizzle> | null = null;
 
@@ -281,16 +281,27 @@ export class DrizzleStorage implements IStorage {
   ): Promise<Attendance[]> {
     if (attendances.length === 0) return [];
 
-    // Get the classId and date from the first record (they should all be the same)
-    const { classId, date } = attendances[0];
-
-    // Delete existing attendance records for this class/date combination
-    await getDb()
-      .delete(attendance)
-      .where(and(eq(attendance.classId, classId), eq(attendance.date, date)));
-
-    // Insert the new attendance records
-    return await getDb().insert(attendance).values(attendances).returning();
+    // True upsert on the (classId, studentId, date) unique key: rows not
+    // present in this payload keep their existing status, so a partial
+    // update — the attendance page sends only the students the user
+    // actually changed — updates those rows instead of wiping the rest of
+    // the day's sheet. (The previous implementation deleted every record
+    // for the class/date and re-inserted only the payload, which cleared
+    // every other student on the second save.)
+    return await getDb()
+      .insert(attendance)
+      .values(attendances)
+      .onConflictDoUpdate({
+        target: [attendance.classId, attendance.studentId, attendance.date],
+        set: {
+          status: sql`excluded.status`,
+          // Keep the "last written" timestamp the dashboard's recent-
+          // activity feed sorts by, matching the old delete-and-reinsert
+          // behaviour where an update rewrote the row.
+          recordedAt: sql`now()`,
+        },
+      })
+      .returning();
   }
 
   async getAllNotifications(): Promise<Notification[]> {
