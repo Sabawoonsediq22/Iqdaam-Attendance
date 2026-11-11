@@ -21,11 +21,12 @@ import {
   MoreVertical,
   Save,
   Loader2,
+  ArrowLeft,
 } from "lucide-react";
 import type { Class, Student, Attendance } from "@/lib/schema";
 import AttendanceClassSelector from "@/components/AttendanceClassSelector";
 import Link from "next/link";
-import { useOriginParam } from "@/hooks/use-origin";
+import { backLabelFor, resolveBackHref, useOriginParam } from "@/hooks/use-origin";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -58,6 +59,9 @@ function AttendancePageContent() {
   const queryClient = useQueryClient();
   // Keeps ?classId= so returning to this page restores the selected class.
   const origin = useOriginParam(searchParams.toString());
+  const backLabel = backLabelFor(searchParams, "");
+  const backHref = resolveBackHref(searchParams, "/classes");
+  const showBackToClasses = backLabel === "Back to Classes";
 
   const { data: allClasses = [] } = useQuery<Class[]>({
     queryKey: ["/api/classes"],
@@ -267,6 +271,15 @@ function AttendancePageContent() {
   return (
     <TooltipProvider>
       <div className="space-y-6">
+        {showBackToClasses && (
+          <Link
+            href={backHref}
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {backLabel}
+          </Link>
+        )}
         <OfflineIndicator />
         <PageHeader description="Mark student attendance for classes" />
 

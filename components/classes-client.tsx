@@ -21,6 +21,8 @@ import {
   Plus,
   UserMinus,
   UserPlus,
+  LibraryBig,
+  DollarSign,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Class, Student, StudentClass } from "@/lib/schema";
@@ -487,7 +489,7 @@ function ViewDetailsModal({
               {/* Program */}
               <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                  <BookOpen className="h-5 w-5 text-primary" />
+                  <LibraryBig className="h-5 w-5 text-primary" />
                 </div>
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">
@@ -574,7 +576,7 @@ function ViewDetailsModal({
               {/* Class Fee */}
               <div className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                  <FileText className="h-5 w-5 text-primary" />
+                  <DollarSign className="h-5 w-5 text-primary" />
                 </div>
                 <div>
                   <p className="text-sm font-medium text-muted-foreground">
@@ -970,7 +972,8 @@ function ClassCard({
   }, []);
 
   const handleTakeAttendance = () => {
-    router.push(`/attendance?classId=${cls.id}`);
+    const from = origin.startsWith("?") ? origin.slice(1) : origin;
+    router.push(`/attendance?classId=${cls.id}&${from}`);
   };
 
   const menuItems = (
@@ -1132,7 +1135,7 @@ function ClassCard({
           <p className="mt-0.5 text-sm font-semibold">
             {new Date(cls.startDate).toLocaleDateString()} -
             {cls.endDate &&
-              ` - ${new Date(cls.endDate).toLocaleDateString()}`}
+              ` ${new Date(cls.endDate).toLocaleDateString()}`}
           </p>
         </div>
 
