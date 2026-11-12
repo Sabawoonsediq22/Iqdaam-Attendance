@@ -534,31 +534,28 @@
 }
 
 /* ---------- Receipt printing (80mm thermal) ---------- */
+/* The printed receipt is a portal'd copy of the receipt mounted directly as a
+   child of <body> (see ReceiptPreview) — no dialog chrome involved. */
+.receipt-print-root {
+  display: none;
+}
+
 @media print {
   @page {
     size: 80mm auto;
     margin: 0;
   }
-  body * {
-    visibility: hidden !important;
+  /* While the preview is open, the receipt copy is the only body child that
+     should render: collapse the rest of the page entirely. */
+  body > *:not(.receipt-print-root) {
+    display: none !important;
   }
-  .receipt-print-area,
-  .receipt-print-area * {
-    visibility: visible !important;
-  }
-  .receipt-print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
+  .receipt-print-root {
+    display: block !important;
     width: 76mm;
     margin: 0;
-    padding: 2mm;
-    background: #fff !important;
-    color: #000 !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-  .no-print {
-    display: none !important;
+    padding: 0;
+    background: #fff;
+    color: #000;
   }
 }
