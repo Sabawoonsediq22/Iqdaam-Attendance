@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Coins, Search, Edit, Users } from "lucide-react";
+import { Coins, Search, Edit, Users, Printer } from "lucide-react";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
@@ -23,6 +23,7 @@ import EditFeeModal from "@/components/EditFeeModal";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonthFilter } from "@/components/filters/month-filter";
 import { useOriginParam } from "@/hooks/use-origin";
+import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview";
 import type { ClassWithTeacher } from "@/lib/schema";
 
 type FeeWithDetails = {
@@ -63,6 +64,8 @@ export default function FeesPage() {
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [receipt, setReceipt] = useState<ReceiptDetails | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const queryClient = useQueryClient();
   // Student and teacher names open their profile pages; recorded for the
   // profile's back button.
@@ -130,6 +133,20 @@ export default function FeesPage() {
   const handleEditFee = (fee: FeeWithDetails) => {
     setSelectedFee(fee);
     setIsEditModalOpen(true);
+  };
+
+  const handleViewReceipt = async (feeId: string) => {
+    try {
+      const res = await fetch(`/api/receipts?feeId=${feeId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        setReceipt(data[0]); // newest first from API
+        setReceiptOpen(true);
+      }
+    } catch {
+      // ignore
+    }
   };
 
   const handleFeeUpdateSuccess = async () => {
@@ -301,14 +318,25 @@ export default function FeesPage() {
                           </Badge>
                           {renderPaidBadge(fee)}
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleEditFee(fee)}
-                        >
-                          <Edit className="h-4 w-4" />
-                          <p className="hidden sm:block">Edit</p>
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleViewReceipt(fee.id)}
+                            title="View latest receipt"
+                          >
+                            <Printer className="h-4 w-4" />
+                            <p className="hidden sm:block">Receipt</p>
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleEditFee(fee)}
+                          >
+                            <Edit className="h-4 w-4" />
+                            <p className="hidden sm:block">Edit</p>
+                          </Button>
+                        </div>
                       </div>
                       <p className="text-sm text-muted-foreground">
                         Father: {fee.fatherName} | Teacher:{" "}
@@ -368,6 +396,7 @@ export default function FeesPage() {
             onClose={() => setIsEditModalOpen(false)}
             onSuccess={handleFeeUpdateSuccess}
           />
+          <ReceiptPreview receipt={receipt} open={receiptOpen} onOpenChange={setReceiptOpen} />
         </>
       )}
     </div>

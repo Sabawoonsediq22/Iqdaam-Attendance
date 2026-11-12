@@ -19,6 +19,14 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { updateFeeSchema } from "@/lib/schema";
@@ -26,7 +34,8 @@ import { toast } from "sonner";
 import type { UpdateFee } from "@/lib/schema";
 import { useQueryClient } from "@tanstack/react-query";
 import { humanizeError } from "@/lib/humanizeError";
-import { DollarSign, GraduationCap, Loader2, User } from "lucide-react";
+import { DollarSign, GraduationCap, Loader2, Printer, User } from "lucide-react";
+import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview";
 
 type FeeWithDetails = {
   id: string;
@@ -48,7 +57,7 @@ interface EditFeeModalProps {
   fee: FeeWithDetails | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (receipt?: unknown) => void;
 }
 
 export default function EditFeeModal({
@@ -58,6 +67,10 @@ export default function EditFeeModal({
   onSuccess,
 }: EditFeeModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [notes, setNotes] = useState("");
+  const [savedReceipt, setSavedReceipt] = useState<ReceiptDetails | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const form = useForm<UpdateFee>({
@@ -79,8 +92,11 @@ export default function EditFeeModal({
           ? fee.paymentDate.toISOString().split("T")[0]
           : "",
       });
+      setPaymentMethod("cash");
+      setNotes("");
+      setSavedReceipt(null);
     }
-  }, [fee, form]);
+  }, [fee, form, isOpen]);
 
   const watchedFeePaid = form.watch("feePaid");
   const watchedDiscount = form.watch("discount");
@@ -103,7 +119,7 @@ export default function EditFeeModal({
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, paymentMethod, notes }),
       });
 
       if (!response.ok) {
@@ -111,13 +127,28 @@ export default function EditFeeModal({
         throw new Error(error.error || "Failed to update fee");
       }
 
+      const result = await response.json();
       await queryClient.invalidateQueries({ queryKey: ["/api/fees"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
 
       toast.success("Fee updated successfully");
 
-      onClose();
-      onSuccess();
+      if (result?.receipt) {
+        // fetch full receipt details for preview
+        const r = await fetch(`/api/receipts/${result.receipt.id}`);
+        if (r.ok) {
+          setSavedReceipt(await r.json());
+        } else {
+          setSavedReceipt(null);
+        }
+      } else {
+        setSavedReceipt(null);
+      }
+
+      onSuccess(result?.receipt);
+      if (!result?.receipt) {
+        onClose();
+      }
     } catch (error) {
       toast.error(humanizeError(error));
     } finally {
@@ -128,6 +159,7 @@ export default function EditFeeModal({
   if (!fee) return null;
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       {/* Edit form dialog: standard width scale (sm:max-w-lg) */}
       <DialogContent className="sm:max-w-lg">
@@ -230,7 +262,9 @@ export default function EditFeeModal({
                 </FormItem>
               )}
             />
-            <FormField
+            
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
               control={form.control}
               name="paymentDate"
               render={({ field }) => (
@@ -248,6 +282,28 @@ export default function EditFeeModal({
                 </FormItem>
               )}
             />
+              <div className="space-y-2">
+                <FormLabel>Payment Method</FormLabel>
+                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                  <SelectTrigger><SelectValue placeholder="Select method" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="card">Card</SelectItem>
+                    <SelectItem value="online">Online</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <FormLabel>Notes (optional)</FormLabel>
+              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Payment notes" />
+            </div>
+            {savedReceipt && (
+              <div className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm">
+                Payment recorded. Receipt <strong>{savedReceipt.receiptNumber}</strong> generated.
+              </div>
+            )}
           </div>
             <DialogFooter className="border-t pt-4">
               <Button
@@ -257,20 +313,28 @@ export default function EditFeeModal({
                 disabled={isSubmitting}
                 className="w-full sm:w-auto"
               >
-                Cancel
+                Close
               </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                {isSubmitting ? "Updating..." : "Update Fee"}
-              </Button>
+              {savedReceipt ? (
+                <Button type="button" onClick={() => setReceiptOpen(true)} className="w-full sm:w-auto">
+                  <Printer className="h-4 w-4" /> View Receipt
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full sm:w-auto"
+                >
+                  {isSubmitting && <Loader2 className="animate-spin" />}
+                  {isSubmitting ? "Updating..." : "Update Fee"}
+                </Button>
+              )}
             </DialogFooter>
           </form>
         </Form>
       </DialogContent>
     </Dialog>
+    <ReceiptPreview receipt={savedReceipt} open={receiptOpen} onOpenChange={setReceiptOpen} />
+    </>
   );
 }

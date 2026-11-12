@@ -1,0 +1,68 @@
+﻿import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { receipts, fees, students, classes, teachers, users } from "@/lib/schema";
+import { eq, desc } from "drizzle-orm";
+
+export async function GET(request: NextRequest) {
+  try {
+    const session = await auth();
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const feeId = searchParams.get("feeId");
+    const studentId = searchParams.get("studentId");
+
+    const baseQuery = db
+      .select({
+        id: receipts.id,
+        feeId: receipts.feeId,
+        receiptNumber: receipts.receiptNumber,
+        amountPaid: receipts.amountPaid,
+        paymentMethod: receipts.paymentMethod,
+        receivedBy: receipts.receivedBy,
+        receivedByName: users.name,
+        notes: receipts.notes,
+        isRefund: receipts.isRefund,
+        originalReceiptId: receipts.originalReceiptId,
+        printedAt: receipts.printedAt,
+        printCount: receipts.printCount,
+        createdAt: receipts.createdAt,
+        studentId: fees.studentId,
+        studentName: students.name,
+        fatherName: students.fatherName,
+        studentCode: students.studentId,
+        classId: fees.classId,
+        className: classes.name,
+        teacherName: teachers.name,
+        feeToBePaid: fees.feeToBePaid,
+        feePaid: fees.feePaid,
+        discount: fees.discount,
+        feeUnpaid: fees.feeUnpaid,
+        paymentDate: fees.paymentDate,
+      })
+      .from(receipts)
+      .innerJoin(fees, eq(receipts.feeId, fees.id))
+      .innerJoin(students, eq(fees.studentId, students.id))
+      .innerJoin(classes, eq(fees.classId, classes.id))
+      .innerJoin(teachers, eq(classes.teacherId, teachers.id))
+      .innerJoin(users, eq(receipts.receivedBy, users.id))
+      .orderBy(desc(receipts.createdAt));
+
+    if (feeId) {
+      const data = await baseQuery.where(eq(receipts.feeId, feeId));
+      return NextResponse.json(data);
+    }
+    if (studentId) {
+      const data = await baseQuery.where(eq(fees.studentId, studentId));
+      return NextResponse.json(data);
+    }
+
+    return NextResponse.json({ error: "feeId or studentId is required" }, { status: 400 });
+  } catch (error) {
+    console.error("Get receipts error:", error);
+    return NextResponse.json({ error: "Failed to fetch receipts" }, { status: 500 });
+  }
+}

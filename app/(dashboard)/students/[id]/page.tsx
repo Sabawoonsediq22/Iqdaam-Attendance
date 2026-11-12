@@ -33,6 +33,7 @@ import EditStudentModal from "@/components/EditStudentModal";
 import EditFeeModal from "@/components/EditFeeModal";
 import EnrollStudentModal from "@/components/EnrollStudentModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
+import ReceiptHistory from "@/components/ReceiptHistory";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import {
   backLabelFor,
@@ -1003,7 +1004,7 @@ export default function StudentProfilePage() {
                 return (
                   <div key={cls.id} className="rounded-lg border bg-card p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <h4 className="truncate text-sm font-semibold sm:text-base">
                             {cls.name}
@@ -1074,6 +1075,8 @@ export default function StudentProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      <ReceiptHistory studentId={id} />
 
       {/* Actions */}
       <EditStudentModal

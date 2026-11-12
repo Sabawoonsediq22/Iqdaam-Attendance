@@ -5,6 +5,7 @@ import { fees, students, classes, teachers } from "@/lib/schema";
 import { updateFeeSchema } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { createReceiptRecord } from "@/lib/receipts";
 
 export async function GET(
   request: NextRequest,
@@ -89,6 +90,8 @@ export async function PUT(
     }
 
     const { feeToBePaid, feePaid, discount, paymentDate } = result.data;
+    const paymentMethod = (body.paymentMethod as string | undefined) || "cash";
+    const notes = typeof body.notes === "string" ? body.notes : null;
 
     const finalFeeToBePaid =
       feeToBePaid != null && feeToBePaid !== ""
@@ -118,20 +121,37 @@ export async function PUT(
 
     const payable = Math.max(finalFeeToBePaid - finalDiscount, 0);
     const calculatedFeeUnpaid = Math.max(payable - finalFeePaid, 0);
+    const previousFeePaid = parseFloat(currentFee[0].feePaid || "0");
+    const paymentDelta = finalFeePaid - previousFeePaid;
 
-    const updatedFee = await db
-      .update(fees)
-      .set({
-        feeToBePaid: finalFeeToBePaid.toFixed(2),
-        feePaid: finalFeePaid.toFixed(2),
-        discount: finalDiscount.toFixed(2),
-        feeUnpaid: calculatedFeeUnpaid.toFixed(2),
-        ...(paymentDate != null && paymentDate !== "" && { paymentDate }),
-      })
-      .where(eq(fees.id, id))
-      .returning();
+    const { updated, receipt } = await db.transaction(async (tx) => {
+      const [updatedFee] = await tx
+        .update(fees)
+        .set({
+          feeToBePaid: finalFeeToBePaid.toFixed(2),
+          feePaid: finalFeePaid.toFixed(2),
+          discount: finalDiscount.toFixed(2),
+          feeUnpaid: calculatedFeeUnpaid.toFixed(2),
+          ...(paymentDate != null && paymentDate !== "" && { paymentDate }),
+        })
+        .where(eq(fees.id, id))
+        .returning();
 
-    if (updatedFee.length === 0) {
+      let createdReceipt = null;
+      // Create receipt only when amount paid increases (new payment event)
+      if (paymentDelta > 0 && session.user?.id) {
+        createdReceipt = await createReceiptRecord(tx, {
+          feeId: updatedFee.id,
+          amountPaid: paymentDelta.toFixed(2),
+          paymentMethod,
+          receivedBy: session.user.id,
+          notes,
+        });
+      }
+      return { updated: updatedFee, receipt: createdReceipt };
+    });
+
+    if (!updated) {
       return NextResponse.json({ error: "Fee not found" }, { status: 404 });
     }
 
@@ -158,7 +178,7 @@ export async function PUT(
       });
     }
 
-    return NextResponse.json(updatedFee[0]);
+    return NextResponse.json({ ...updated, receipt });
   } catch (error) {
     console.error("Update fee error:", error);
     return NextResponse.json(

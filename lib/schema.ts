@@ -11,6 +11,7 @@ import {
   index,
   integer,
   uniqueIndex,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -242,6 +243,44 @@ export const fees = pgTable(
       table.studentId,
       table.classId
     ),
+  })
+);
+
+// Relationships: Many-to-one with fees and users (receivedBy). One receipt per
+// payment event; receipt numbers are immutable and reprints reproduce original data.
+export const receipts = pgTable(
+  "receipts",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    feeId: varchar("fee_id")
+      .notNull()
+      .references(() => fees.id, { onDelete: "cascade" }),
+    receiptNumber: varchar("receipt_number").notNull().unique(),
+    amountPaid: decimal("amount_paid", { precision: 10, scale: 2 }).notNull(),
+    paymentMethod: varchar("payment_method").notNull().default("cash"),
+    receivedBy: varchar("received_by")
+      .notNull()
+      .references(() => users.id),
+    notes: text("notes"),
+    isRefund: boolean("is_refund").notNull().default(false),
+    originalReceiptId: varchar("original_receipt_id"),
+    printedAt: timestamp("printed_at"),
+    printCount: integer("print_count").notNull().default(0),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    feeIdIdx: index("receipts_fee_id_idx").on(table.feeId),
+    receiptNumberIdx: index("receipts_receipt_number_idx").on(table.receiptNumber),
+    createdAtIdx: index("receipts_created_at_idx").on(table.createdAt),
+    originalReceiptFk: foreignKey({
+      columns: [table.originalReceiptId],
+      foreignColumns: [table.id],
+      name: "receipts_original_receipt_id_receipts_id_fk",
+    }),
   })
 );
 
@@ -562,6 +601,28 @@ export const insertUserPreferencesSchema = createInsertSchema(
   updatedAt: true,
 });
 
+export const insertReceiptSchema = createInsertSchema(receipts, {
+  amountPaid: (schema) =>
+    schema.refine((val) => parseFloat(val) > 0, {
+      message: "Amount paid must be greater than 0",
+    }),
+  paymentMethod: (schema) =>
+    schema
+      .optional()
+      .refine(
+        (val) =>
+          val === undefined ||
+          ["cash", "card", "online", "other"].includes(val),
+        { message: "Invalid payment method" }
+      ),
+}).omit({
+  id: true,
+  receiptNumber: true,
+  printedAt: true,
+  printCount: true,
+  createdAt: true,
+});
+
 export const insertFeeSchema = createInsertSchema(fees, {
   studentId: (schema) =>
     schema.min(1, "Student selection is required").uuid("Invalid student ID"),
@@ -807,3 +868,6 @@ export type UserPreferences = typeof userPreferences.$inferSelect;
 export type InsertFee = z.infer<typeof insertFeeSchema>;
 export type UpdateFee = z.infer<typeof updateFeeSchema>;
 export type Fee = typeof fees.$inferSelect;
+
+export type InsertReceipt = z.infer<typeof insertReceiptSchema>;
+export type Receipt = typeof receipts.$inferSelect;

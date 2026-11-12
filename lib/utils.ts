@@ -29,3 +29,26 @@ export function getStudentAvatarSrc(avatar: string | null, gender: string | null
   // Fallback to male if gender is not recognized or null/undefined
   return '/default-male.jpeg';
 }
+
+/** Format amount in Afghan Afghani for receipts and fee displays. */
+export function formatAFN(value: string | number | null | undefined): string {
+  const amount = typeof value === "number" ? value : parseFloat(value || "0");
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return `${safe.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} AFN`;
+}
+
+export function formatReceiptDate(date: Date | string | null | undefined): string {
+  if (!date) return "-";
+  const d = typeof date === "string" ? new Date(date) : date;
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}

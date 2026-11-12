@@ -5,6 +5,7 @@ import { fees, students, classes, teachers } from "@/lib/schema";
 import { insertFeeSchema } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { createReceiptRecord } from "@/lib/receipts";
 
 type FeeWithDetails = {
   id: string;
@@ -102,6 +103,8 @@ export async function POST(request: NextRequest) {
 
     const { studentId, classId, feeToBePaid, feePaid, discount, paymentDate } =
       result.data;
+    const paymentMethod = (body.paymentMethod as string | undefined) || "cash";
+    const notes = typeof body.notes === "string" ? body.notes : null;
 
     const normalizedFeeToBePaid = parseFloat(feeToBePaid || "0");
     const normalizedDiscount =
@@ -121,7 +124,8 @@ export async function POST(request: NextRequest) {
       const currentFee = existingFee[0];
       const newFeeToBePaid =
         parseFloat(currentFee.feeToBePaid) + normalizedFeeToBePaid;
-      const newFeePaid = parseFloat(currentFee.feePaid || "0") + normalizedFeePaid;
+      const previousFeePaid = parseFloat(currentFee.feePaid || "0");
+      const newFeePaid = previousFeePaid + normalizedFeePaid;
       const newDiscount =
         discount !== undefined && discount !== ""
           ? normalizedDiscount
@@ -129,17 +133,31 @@ export async function POST(request: NextRequest) {
       const payable = Math.max(newFeeToBePaid - newDiscount, 0);
       const newFeeUnpaid = Math.max(payable - newFeePaid, 0);
 
-      const updatedFee = await db
-        .update(fees)
-        .set({
-          feeToBePaid: newFeeToBePaid.toFixed(2),
-          feePaid: newFeePaid.toFixed(2),
-          discount: newDiscount.toFixed(2),
-          feeUnpaid: newFeeUnpaid.toFixed(2),
-          ...(paymentDate && { paymentDate }),
-        })
-        .where(eq(fees.id, existingFee[0].id))
-        .returning();
+      const { updated, receipt } = await db.transaction(async (tx) => {
+        const [updatedFee] = await tx
+          .update(fees)
+          .set({
+            feeToBePaid: newFeeToBePaid.toFixed(2),
+            feePaid: newFeePaid.toFixed(2),
+            discount: newDiscount.toFixed(2),
+            feeUnpaid: newFeeUnpaid.toFixed(2),
+            ...(paymentDate && { paymentDate }),
+          })
+          .where(eq(fees.id, existingFee[0].id))
+          .returning();
+
+        let createdReceipt = null;
+        if (normalizedFeePaid > 0 && session.user?.id) {
+          createdReceipt = await createReceiptRecord(tx, {
+            feeId: updatedFee.id,
+            amountPaid: normalizedFeePaid.toFixed(2),
+            paymentMethod,
+            receivedBy: session.user.id,
+            notes,
+          });
+        }
+        return { updated: updatedFee, receipt: createdReceipt };
+      });
 
       // Get student and class names for notification
       const feeDetails = await db
@@ -150,7 +168,7 @@ export async function POST(request: NextRequest) {
         .from(fees)
         .innerJoin(students, eq(fees.studentId, students.id))
         .innerJoin(classes, eq(fees.classId, classes.id))
-        .where(eq(fees.id, updatedFee[0].id))
+        .where(eq(fees.id, updated.id))
         .limit(1);
 
       if (feeDetails.length > 0) {
@@ -161,29 +179,43 @@ export async function POST(request: NextRequest) {
             newFeeToBePaid.toFixed(2),
             session.user.name
           ),
-          entityId: updatedFee[0].id,
+          entityId: updated.id,
         });
       }
 
-      return NextResponse.json(updatedFee[0], { status: 200 });
+      return NextResponse.json({ ...updated, receipt }, { status: 200 });
     } else {
       // Create new fee
       const payable = Math.max(normalizedFeeToBePaid - normalizedDiscount, 0);
       const calculatedFeeUnpaid = Math.max(payable - normalizedFeePaid, 0);
-      const newFee = await db
-        .insert(fees)
-        .values({
-          studentId,
-          classId,
-          feeToBePaid: normalizedFeeToBePaid.toFixed(2),
-          feePaid: normalizedFeePaid.toFixed(2),
-          discount: normalizedDiscount.toFixed(2),
-          feeUnpaid: calculatedFeeUnpaid.toFixed(2),
-          paymentDate,
-        })
-        .returning();
+      const { created, receipt } = await db.transaction(async (tx) => {
+        const [newFee] = await tx
+          .insert(fees)
+          .values({
+            studentId,
+            classId,
+            feeToBePaid: normalizedFeeToBePaid.toFixed(2),
+            feePaid: normalizedFeePaid.toFixed(2),
+            discount: normalizedDiscount.toFixed(2),
+            feeUnpaid: calculatedFeeUnpaid.toFixed(2),
+            paymentDate,
+          })
+          .returning();
 
-      if (newFee.length === 0) {
+        let createdReceipt = null;
+        if (normalizedFeePaid > 0 && session.user?.id) {
+          createdReceipt = await createReceiptRecord(tx, {
+            feeId: newFee.id,
+            amountPaid: normalizedFeePaid.toFixed(2),
+            paymentMethod,
+            receivedBy: session.user.id,
+            notes,
+          });
+        }
+        return { created: newFee, receipt: createdReceipt };
+      });
+
+      if (!created) {
         return NextResponse.json(
           { error: "Failed to create fee" },
           { status: 500 }
@@ -199,7 +231,7 @@ export async function POST(request: NextRequest) {
         .from(fees)
         .innerJoin(students, eq(fees.studentId, students.id))
         .innerJoin(classes, eq(fees.classId, classes.id))
-        .where(eq(fees.id, newFee[0].id))
+        .where(eq(fees.id, created.id))
         .limit(1);
 
       if (feeDetails.length > 0) {
@@ -210,11 +242,11 @@ export async function POST(request: NextRequest) {
             feeToBePaid,
             session.user.name
           ),
-          entityId: newFee[0].id,
+          entityId: created.id,
         });
       }
 
-      return NextResponse.json(newFee[0], { status: 201 });
+      return NextResponse.json({ ...created, receipt }, { status: 201 });
     }
   } catch (error) {
     console.error("Create fee error:", error);
