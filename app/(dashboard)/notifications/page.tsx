@@ -461,15 +461,11 @@ export default function NotificationsPage() {
       {/* Notifications List */}
       <div className="space-y-4">
         {isLoading ? (
-          <Card>
-            <CardContent className="py-12">
-              <Loader
-                variant="skeleton"
-                shape="notifications"
-                className="max-w-none"
-              />
-            </CardContent>
-          </Card>
+          <Loader
+            variant="skeleton"
+            shape="notifications"
+            className="max-w-none"
+          />
         ) : filteredNotifications.length === 0 ? (
           <Card>
             <CardContent>

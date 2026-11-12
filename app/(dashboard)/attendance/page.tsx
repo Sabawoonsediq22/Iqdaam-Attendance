@@ -446,7 +446,7 @@ function AttendancePageContent() {
               <CardContent className="py-12">
                 <Loader
                   variant="skeleton"
-                  shape="attendance-list"
+                  shape="attendance-tiles"
                   className="max-w-none"
                 />
               </CardContent>
@@ -603,7 +603,7 @@ function AttendancePageContent() {
             <CardContent className="py-12">
               <Loader
                 variant="skeleton"
-                shape="attendance-list"
+                shape="attendance-card"
                 className="max-w-none"
               />
             </CardContent>
@@ -616,7 +616,11 @@ function AttendancePageContent() {
 
 export default function AttendancePage() {
   return (
-    <Suspense fallback={<Loader variant="skeleton" shape="attendance" />}>
+    <Suspense
+      fallback={
+        <Loader variant="skeleton" shape="attendance" className="max-w-none" />
+      }
+    >
       <AttendancePageContent />
     </Suspense>
   );

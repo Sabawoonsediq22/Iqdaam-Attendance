@@ -248,13 +248,7 @@ export default function DashboardView() {
   };
 
   if (statsLoading && !stats) {
-    return (
-      <Card>
-        <CardContent className="py-12">
-          <Loader variant="skeleton" shape="dashboard" className="max-w-none" />
-        </CardContent>
-      </Card>
-    );
+    return <Loader variant="skeleton" shape="dashboard" className="max-w-none" />;
   }
 
   return (

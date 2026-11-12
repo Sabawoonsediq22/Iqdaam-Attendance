@@ -337,15 +337,7 @@ export default function SettingsPage() {
     return (
       <div className="space-y-6">
         <PageHeader description="Manage your account settings and preferences" />
-        <Card>
-          <CardContent className="py-12">
-            <Loader
-              variant="skeleton"
-              shape="settings"
-              className="max-w-none"
-            />
-          </CardContent>
-        </Card>
+        <Loader variant="skeleton" shape="settings" className="max-w-none" />
       </div>
     );
   }

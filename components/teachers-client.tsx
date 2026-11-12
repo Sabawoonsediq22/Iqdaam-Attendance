@@ -433,7 +433,7 @@ export default function TeachersClient() {
       </div>
 
       {isLoading ? (
-        <Loader variant="skeleton" shape="classes" className="max-w-none" />
+        <Loader variant="skeleton" shape="teachers" className="max-w-none" />
       ) : isError ? (
         <SharedEmptyState
           icon={Search}

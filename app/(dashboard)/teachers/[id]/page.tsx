@@ -145,7 +145,7 @@ export default function TeacherProfilePage() {
     return (
       <div className="space-y-6">
         {backButton}
-        <Loader variant="skeleton" shape="classes" className="max-w-none" />
+        <Loader variant="skeleton" shape="profile" className="max-w-none" />
       </div>
     );
   }
@@ -368,7 +368,11 @@ export default function TeacherProfilePage() {
         </CardHeader>
         <CardContent>
           {classesLoading ? (
-            <Loader variant="skeleton" shape="classes" className="max-w-none" />
+            <Loader
+              variant="skeleton"
+              shape="class-list"
+              className="max-w-none"
+            />
           ) : teacherClasses.length === 0 ? (
             <p className="text-sm italic text-muted-foreground">
               Not assigned to any class yet. Use Edit to update this teacher, or

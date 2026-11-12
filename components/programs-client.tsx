@@ -405,7 +405,7 @@ export default function ProgramsClient() {
       />
 
       {isLoading ? (
-        <Loader variant="skeleton" shape="classes" className="max-w-none" />
+        <Loader variant="skeleton" shape="programs" className="max-w-none" />
       ) : programs.length === 0 ? (
         <SharedEmptyState
           icon={LibraryBig}

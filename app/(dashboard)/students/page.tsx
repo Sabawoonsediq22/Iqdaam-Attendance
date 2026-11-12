@@ -324,11 +324,7 @@ export default function StudentsPage() {
       </div>
 
       {studentsLoading || classesLoading ? (
-        <Card>
-          <CardContent className="py-12">
-            <Loader variant="skeleton" shape="students" className="max-w-none" />
-          </CardContent>
-        </Card>
+        <Loader variant="skeleton" shape="students" className="max-w-none" />
       ) : (
         <>
           <div className="space-y-6">

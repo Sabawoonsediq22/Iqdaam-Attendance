@@ -62,6 +62,7 @@ import {
   CalendarCheck,
   Camera,
   Clock,
+  Edit,
   Hash,
   Mail,
   PencilIcon,
@@ -436,7 +437,7 @@ export default function StudentProfilePage() {
     return (
       <div className="space-y-6">
         {backButton}
-        <Loader variant="skeleton" shape="students" className="max-w-none" />
+        <Loader variant="skeleton" shape="profile" className="max-w-none" />
       </div>
     );
   }
@@ -629,7 +630,11 @@ export default function StudentProfilePage() {
         </CardHeader>
         <CardContent>
           {classesLoading ? (
-            <Loader variant="skeleton" shape="classes" className="max-w-none" />
+            <Loader
+              variant="skeleton"
+              shape="class-list"
+              className="max-w-none"
+            />
           ) : enrolledClasses.length === 0 ? (
             <p className="text-sm italic text-muted-foreground">
               {isAdmin ? (
@@ -646,7 +651,7 @@ export default function StudentProfilePage() {
               {enrolledClasses.map((cls) => (
                 <li
                   key={cls.id}
-                  className="flex items-center gap-2 py-3 transition-colors hover:bg-muted/40"
+                  className="flex items-center gap-2 py-3 transition-colors hover:bg-muted/40 px-2"
                 >
                   {/* Not a wrapping <Link>: the teacher name is its own link,
                       and nested anchors are invalid (and break in browsers). */}
@@ -1008,6 +1013,20 @@ export default function StudentProfilePage() {
                               {feeLabel}
                             </Badge>
                           )}
+                          <div className="ml-auto">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                              setSelectedFee(fee ?? null);
+                              setIsEditFeeOpen(true);
+                              }}
+                              disabled={!fee}
+                            >
+                              <Edit className="h-4 w-4" />
+                              <p className="hidden sm:block">{fee ? "Edit fee" : "Add fee"}</p>
+                            </Button>
+                          </div>
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">
                           <Link
@@ -1018,19 +1037,6 @@ export default function StudentProfilePage() {
                           </Link>
                         </p>
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setSelectedFee(fee ?? null);
-                          setIsEditFeeOpen(true);
-                        }}
-                        disabled={!fee}
-                        className="w-full sm:w-auto"
-                      >
-                        <PencilIcon className="h-4 w-4" />
-                        {fee ? "Edit fee" : "Add fee"}
-                      </Button>
                     </div>
 
                     {fee && (

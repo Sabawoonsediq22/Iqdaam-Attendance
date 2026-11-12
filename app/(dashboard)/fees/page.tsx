@@ -216,11 +216,7 @@ export default function FeesPage() {
       <PageHeader description="Track and manage student fee payments" />
 
       {isLoading ? (
-        <Card>
-          <CardContent className="py-12">
-            <Loader variant="skeleton" shape="fees" className="max-w-none" />
-          </CardContent>
-        </Card>
+        <Loader variant="skeleton" shape="fees" className="max-w-none" />
       ) : (
         <>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between rounded-lg border bg-muted/30 p-3 sm:p-4">
