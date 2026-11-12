@@ -1,7 +1,15 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { receipts, fees, students, classes, teachers, users } from "@/lib/schema";
+import {
+  receipts,
+  fees,
+  students,
+  classes,
+  teachers,
+  users,
+  programs,
+} from "@/lib/schema";
 import { eq } from "drizzle-orm";
 
 export async function GET(
@@ -36,6 +44,7 @@ export async function GET(
         studentCode: students.studentId,
         classId: fees.classId,
         className: classes.name,
+        programName: programs.name,
         teacherName: teachers.name,
         feeToBePaid: fees.feeToBePaid,
         feePaid: fees.feePaid,
@@ -48,6 +57,8 @@ export async function GET(
       .innerJoin(students, eq(fees.studentId, students.id))
       .innerJoin(classes, eq(fees.classId, classes.id))
       .innerJoin(teachers, eq(classes.teacherId, teachers.id))
+      // programId is nullable (legacy classes) — leftJoin keeps their rows.
+      .leftJoin(programs, eq(classes.programId, programs.id))
       .innerJoin(users, eq(receipts.receivedBy, users.id))
       .where(eq(receipts.id, id))
       .limit(1);
