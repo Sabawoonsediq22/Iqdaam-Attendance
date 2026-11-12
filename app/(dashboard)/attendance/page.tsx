@@ -48,8 +48,10 @@ import { getStudentAvatarSrc } from "@/lib/utils";
 function AttendancePageContent() {
   // Class explicitly chosen in the UI (null = nothing picked yet)
   const [pickedClass, setPickedClass] = useState<string | null>(null);
+  // Local "today", not UTC: toISOString() would file attendance taken between
+  // 00:00–04:30 in +04:30 (Kabul) under yesterday's date.
   const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split("T")[0]
+    format(new Date(), "yyyy-MM-dd")
   );
   const [localAttendance, setLocalAttendance] = useState<
     Record<string, "present" | "absent" | "late">

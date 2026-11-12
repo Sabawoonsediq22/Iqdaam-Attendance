@@ -430,27 +430,6 @@ export default function StudentProfilePage() {
 
   /* ---------- attendance computations (scoped to month + class) ---------- */
 
-  const attendanceStats = useMemo(() => {
-    if (attendance.length === 0) {
-      return { present: 0, absent: 0, late: 0, total: 0 };
-    }
-    return {
-      present: attendance.filter((a) => a?.status === "present").length,
-      absent: attendance.filter((a) => a?.status === "absent").length,
-      late: attendance.filter((a) => a?.status === "late").length,
-      total: attendance.length,
-    };
-  }, [attendance]);
-
-  // Late days count as half attendance for the overall rate
-  const attendanceRate = attendanceStats.total
-    ? Math.round(
-        ((attendanceStats.present + attendanceStats.late / 2) /
-          attendanceStats.total) *
-          100
-      )
-    : 0;
-
   const monthlyAttendance = useMemo(() => {
     const start = startOfMonth(selectedMonth);
     const end = endOfMonth(selectedMonth);
@@ -478,12 +457,23 @@ export default function StudentProfilePage() {
     let absent = 0;
     let late = 0;
     for (const day of monthlyAttendance) {
+      // Fridays are the weekend and hidden on the calendar — exclude them
+      // here too, so the stats never count a tile that isn't visible.
+      if (day.date.getDay() === 5) continue;
       if (day.status === "present") present += 1;
       else if (day.status === "absent") absent += 1;
       else if (day.status === "late") late += 1;
     }
     return { present, absent, late, total: present + absent + late };
   }, [monthlyAttendance]);
+
+  // Late days count as half attendance, scoped to the selected month + class
+  const monthlyRate = monthlyStats.total
+    ? Math.round(
+        ((monthlyStats.present + monthlyStats.late / 2) / monthlyStats.total) *
+          100
+      )
+    : 0;
 
   const distributionData = [
     { name: "Present", value: monthlyStats.present, color: "hsl(var(--success))" },
@@ -770,8 +760,8 @@ export default function StudentProfilePage() {
             <CalendarCheck className="h-4 w-4 text-primary" aria-hidden />
             Attendance
           </CardTitle>
-          {attendanceStats.total > 0 && (
-            <Badge variant="outline">{attendanceRate}% rate</Badge>
+          {monthlyStats.total > 0 && (
+            <Badge variant="outline">{monthlyRate}% rate</Badge>
           )}
         </CardHeader>
         <CardContent className="space-y-5">
@@ -810,7 +800,10 @@ export default function StudentProfilePage() {
                     type="month"
                     value={format(selectedMonth, "yyyy-MM")}
                     onChange={(e) => {
-                      const date = new Date(e.target.value + "-01");
+                      // parseISO treats date-only strings as LOCAL midnight;
+                      // new Date("yyyy-MM-01") parses as UTC midnight, which
+                      // shifts the grid a day in negative-UTC timezones.
+                      const date = parseISO(e.target.value + "-01");
                       if (!isNaN(date.getTime())) setSelectedMonth(date);
                     }}
                     className="w-full"
@@ -996,27 +989,28 @@ export default function StudentProfilePage() {
               {/* Overall summary */}
               <div className="border-t pt-5">
                 <h3 className="mb-3 text-sm font-semibold">
-                  Overall attendance summary
+                  Attendance summary — {format(selectedMonth, "MMMM yyyy")} ·{" "}
+                  {getClassName(effectiveSelectedClass)}
                 </h3>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   <StatTile
                     label="Present days"
-                    value={attendanceStats.present}
+                    value={monthlyStats.present}
                     dot="bg-attendance-present"
                   />
                   <StatTile
                     label="Absent days"
-                    value={attendanceStats.absent}
+                    value={monthlyStats.absent}
                     dot="bg-attendance-absent"
                   />
                   <StatTile
                     label="Late days"
-                    value={attendanceStats.late}
+                    value={monthlyStats.late}
                     dot="bg-attendance-late"
                   />
                   <StatTile
                     label="Attendance rate"
-                    value={`${attendanceRate}%`}
+                    value={`${monthlyRate}%`}
                     dot="bg-primary"
                   />
                 </div>
