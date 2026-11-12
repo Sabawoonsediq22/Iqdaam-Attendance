@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -9,22 +10,24 @@ import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview
 import { formatAFN, formatReceiptDate } from "@/lib/utils";
 
 export default function ReceiptHistory({ studentId }: { studentId: string }) {
-  const [receipts, setReceipts] = useState<ReceiptDetails[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [selected, setSelected] = useState<ReceiptDetails | null>(null);
   const [open, setOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
+  const {
+    data: receipts = [],
+    isLoading,
+  } = useQuery<ReceiptDetails[]>({
+    queryKey: ["/api/receipts", studentId],
+    queryFn: async () => {
       const res = await fetch(`/api/receipts?studentId=${studentId}`);
-      if (res.ok) setReceipts(await res.json());
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId]);
+      if (!res.ok) throw new Error("Failed to fetch receipts");
+      return res.json();
+    },
+  });
 
-  useEffect(() => { void load(); }, [load]);
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["/api/receipts", studentId] });
 
   return (
     <Card>
@@ -34,7 +37,7 @@ export default function ReceiptHistory({ studentId }: { studentId: string }) {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        {loading ? (
+        {isLoading ? (
           <p className="text-sm text-muted-foreground">Loading receipts...</p>
         ) : receipts.length === 0 ? (
           <p className="text-sm italic text-muted-foreground">No receipts yet.</p>
@@ -58,7 +61,7 @@ export default function ReceiptHistory({ studentId }: { studentId: string }) {
             ))}
           </ul>
         )}
-        <ReceiptPreview receipt={selected} open={open} onOpenChange={setOpen} onPrinted={load} />
+        <ReceiptPreview receipt={selected} open={open} onOpenChange={setOpen} onPrinted={refresh} />
       </CardContent>
     </Card>
   );

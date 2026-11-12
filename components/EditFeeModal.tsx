@@ -129,6 +129,7 @@ export default function EditFeeModal({
 
       const result = await response.json();
       await queryClient.invalidateQueries({ queryKey: ["/api/fees"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/receipts"] });
       await queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
 
       toast.success("Fee updated successfully");
@@ -138,6 +139,7 @@ export default function EditFeeModal({
         const r = await fetch(`/api/receipts/${result.receipt.id}`);
         if (r.ok) {
           setSavedReceipt(await r.json());
+          setReceiptOpen(true); // auto-open preview
         } else {
           setSavedReceipt(null);
         }
@@ -156,7 +158,28 @@ export default function EditFeeModal({
     }
   };
 
-  if (!fee) return null;
+  // The parent clears `fee` right after a successful payment that generated a
+  // receipt (it also closes this modal), so the just-opened receipt preview
+  // would otherwise be unmounted before it ever shows. When the fee is gone,
+  // keep rendering only the preview; everything else needs a fee to exist.
+  const receiptPreview = (
+    <ReceiptPreview
+      receipt={savedReceipt}
+      open={receiptOpen}
+      onOpenChange={(open) => {
+        setReceiptOpen(open);
+        // Once the auto-opened preview is printed or dismissed and the edit
+        // form is already closed, drop the receipt so this component
+        // unmounts cleanly. When the form is still open, keep it available
+        // behind the "View Receipt" button.
+        if (!open && !isOpen) setSavedReceipt(null);
+      }}
+    />
+  );
+
+  if (!fee) {
+    return savedReceipt ? receiptPreview : null;
+  }
 
   return (
     <>
@@ -334,7 +357,7 @@ export default function EditFeeModal({
         </Form>
       </DialogContent>
     </Dialog>
-    <ReceiptPreview receipt={savedReceipt} open={receiptOpen} onOpenChange={setReceiptOpen} />
+    {receiptPreview}
     </>
   );
 }

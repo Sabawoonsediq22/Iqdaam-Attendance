@@ -66,6 +66,7 @@ export default function FeesPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [receipt, setReceipt] = useState<ReceiptDetails | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   // Student and teacher names open their profile pages; recorded for the
   // profile's back button.
@@ -136,6 +137,7 @@ export default function FeesPage() {
   };
 
   const handleViewReceipt = async (feeId: string) => {
+    setLoadingReceiptId(feeId);
     try {
       const res = await fetch(`/api/receipts?feeId=${feeId}`);
       if (!res.ok) return;
@@ -146,6 +148,8 @@ export default function FeesPage() {
       }
     } catch {
       // ignore
+    } finally {
+      setLoadingReceiptId(null);
     }
   };
 
@@ -319,15 +323,27 @@ export default function FeesPage() {
                           {renderPaidBadge(fee)}
                         </div>
                         <div className="flex items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleViewReceipt(fee.id)}
-                            title="View latest receipt"
-                          >
-                            <Printer className="h-4 w-4" />
-                            <p className="hidden sm:block">Receipt</p>
-                          </Button>
+                          {parseFloat(fee.feePaid || "0") > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleViewReceipt(fee.id)}
+                              title="View latest receipt"
+                              disabled={loadingReceiptId === fee.id}
+                            >
+                              {loadingReceiptId === fee.id ? (
+                                <>
+                                  <span className="animate-spin h-4 w-4" />{" "}
+                                  Loading...
+                                </>
+                              ) : (
+                                <>
+                                  <Printer className="h-4 w-4" />
+                                  <p className="hidden sm:block">Receipt</p>
+                                </>
+                              )}
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"

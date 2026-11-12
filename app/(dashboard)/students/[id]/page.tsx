@@ -7,6 +7,12 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -34,6 +40,7 @@ import EditFeeModal from "@/components/EditFeeModal";
 import EnrollStudentModal from "@/components/EnrollStudentModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
 import ReceiptHistory from "@/components/ReceiptHistory";
+import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import {
   backLabelFor,
@@ -65,6 +72,7 @@ import {
   Clock,
   Edit,
   Hash,
+  Loader2,
   Mail,
   PencilIcon,
   Phone,
@@ -75,6 +83,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  Printer,
 } from "lucide-react";
 
 /** A fee row as returned by GET /api/fees?studentId= (dates are strings). */
@@ -98,6 +107,10 @@ type RawFee = Omit<FeeWithDetails, "createdAt" | "paymentDate"> & {
   createdAt: string;
   paymentDate: string | null;
 };
+
+/** Receipt row from GET /api/receipts?studentId= — ReceiptDetails plus the
+ *  owning fee, used to decide which fee rows get a Print button. */
+type ReceiptRow = ReceiptDetails & { feeId: string };
 
 /** Session user shape as the app uses it (next-auth types it loosely). */
 interface ExtendedUser {
@@ -241,6 +254,27 @@ export default function StudentProfilePage() {
     },
   });
 
+  const {
+    data: receipts = [],
+  } = useQuery<ReceiptRow[]>({
+    // Same key as ReceiptHistory: shared cache, refreshed by the same
+    // invalidations (e.g. when EditFeeModal records a new receipt).
+    queryKey: ["/api/receipts", id],
+    enabled: Boolean(student),
+    queryFn: async () => {
+      const res = await fetch(`/api/receipts?studentId=${id}`);
+      if (!res.ok) throw new Error("Failed to fetch receipts");
+      return res.json();
+    },
+  });
+
+  // Fee ids that already have at least one receipt — drives Print button
+  // visibility so the button only shows where there is something to print.
+  const receiptFeeIds = useMemo(
+    () => new Set(receipts.map((receipt) => receipt.feeId)),
+    [receipts]
+  );
+
   const [editOpen, setEditOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -253,6 +287,15 @@ export default function StudentProfilePage() {
   const [isRemovingClass, setIsRemovingClass] = useState(false);
   const [selectedFee, setSelectedFee] = useState<FeeWithDetails | null>(null);
   const [isEditFeeOpen, setIsEditFeeOpen] = useState(false);
+  const [receiptPreview, setReceiptPreview] = useState<ReceiptDetails | null>(
+    null
+  );
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  // Tracks which fee's receipt is being fetched, so only that panel's Print
+  // button shows the loading spinner.
+  const [loadingReceiptFeeId, setLoadingReceiptFeeId] = useState<string | null>(
+    null
+  );
   const [selectedMonth, setSelectedMonth] = useState<Date>(
     startOfMonth(new Date())
   );
@@ -358,6 +401,30 @@ export default function StudentProfilePage() {
       toast.error(humanizeError(error));
     } finally {
       setIsRemovingClass(false);
+    }
+  };
+
+  /**
+   * Opens the latest receipt for a fee in the print preview. Fees only get a
+   * receipt once a payment was recorded, so an empty result is surfaced as a
+   * toast instead of an empty dialog.
+   */
+  const openReceiptPreview = async (feeId: string) => {
+    setLoadingReceiptFeeId(feeId);
+    try {
+      const res = await fetch(`/api/receipts?feeId=${feeId}`);
+      if (!res.ok) throw new Error("Failed to fetch receipts");
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        setReceiptPreview(data[0]); // newest first from the API
+        setReceiptOpen(true);
+      } else {
+        toast.info("No receipt yet — record a payment first.");
+      }
+    } catch {
+      toast.error(humanizeError(new Error("Failed to load receipt")));
+    } finally {
+      setLoadingReceiptFeeId(null);
     }
   };
 
@@ -984,7 +1051,7 @@ export default function StudentProfilePage() {
               yet.
             </p>
           ) : (
-            <div className="space-y-3">
+            <Accordion type="single" collapsible className="space-y-3">
               {enrolledClasses.map((cls) => {
                 const fee = fees.find((f) => f.classId === cls.id);
                 const paid = fee ? parseFloat(fee.feePaid || "0") : 0;
@@ -1002,76 +1069,118 @@ export default function StudentProfilePage() {
                     ? "success"
                     : "warning";
                 return (
-                  <div key={cls.id} className="rounded-lg border bg-card p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <h4 className="truncate text-sm font-semibold sm:text-base">
-                            {cls.name}
-                          </h4>
-                          {fee && (
-                            <Badge variant={feeVariant} className="shrink-0">
-                              {feeLabel}
-                            </Badge>
-                          )}
-                          <div className="ml-auto">
+                  // Cards, not the default divider list: override border-b so
+                  // every item reads as its own rounded panel.
+                  <AccordionItem
+                    key={cls.id}
+                    value={cls.id}
+                    className="rounded-lg border bg-card border-b-0 px-4"
+                  >
+                    <AccordionTrigger className="gap-3 py-3.5 hover:no-underline">
+                      {/* flex-1 so the summary + chevron group to the right */}
+                      <span className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="truncate text-sm font-semibold sm:text-base">
+                          {cls.name}
+                        </span>
+                        {fee && (
+                          <Badge variant={feeVariant} className="shrink-0">
+                            {feeLabel}
+                          </Badge>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                        {fee
+                          ? unpaid > 0
+                            ? `${unpaid} ؋ unpaid`
+                            : paid > 0 && "Fully paid"
+                          : "No fee recorded yet"}
+                      </span>
+                    </AccordionTrigger>
+                    <AccordionContent className="pb-4">
+                      <div className="space-y-3 border-t border-border pt-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="truncate text-xs text-muted-foreground">
+                            Taught by{" "}
+                            <Link
+                              href={`/teachers/${cls.teacherId}${origin}`}
+                              className="outline-none transition-colors hover:text-primary focus-visible:underline"
+                            >
+                              {cls.teacher}
+                            </Link>
+                          </p>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {/* Print only where a receipt actually exists */}
+                            {fee && receiptFeeIds.has(fee.id) && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void openReceiptPreview(fee.id)}
+                                disabled={loadingReceiptFeeId !== null}
+                              >
+                                {/* Loading state mirrors EditFeeModal's submit button */}
+                                {loadingReceiptFeeId === fee.id ? (
+                                  <Loader2 className="animate-spin" />
+                                ) : (
+                                  <Printer className="h-4 w-4" />
+                                )}
+                                <span className="hidden sm:block">
+                                  {loadingReceiptFeeId === fee.id
+                                    ? "Loading..."
+                                    : "Print"}
+                                </span>
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"
                               onClick={() => {
-                              setSelectedFee(fee ?? null);
-                              setIsEditFeeOpen(true);
+                                setSelectedFee(fee ?? null);
+                                setIsEditFeeOpen(true);
                               }}
                               disabled={!fee}
                             >
                               <Edit className="h-4 w-4" />
-                              <p className="hidden sm:block">{fee ? "Edit fee" : "Add fee"}</p>
+                              <span className="hidden sm:block">
+                                {fee ? "Edit fee" : "Add fee"}
+                              </span>
                             </Button>
                           </div>
                         </div>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          <Link
-                            href={`/teachers/${cls.teacherId}${origin}`}
-                            className="outline-none transition-colors hover:text-primary focus-visible:underline"
-                          >
-                            {cls.teacher}
-                          </Link>
-                        </p>
-                      </div>
-                    </div>
 
-                    {fee && (
-                      <div className="mt-3 grid grid-cols-4 gap-3 border-t border-border pt-3">
-                        <InfoField label="Fee">
-                          <span className="tabular-nums font-semibold">
-                            {fee.feeToBePaid} ؋
-                          </span>
-                        </InfoField>
-                        <InfoField label="Discount">
-                          <span className="tabular-nums font-semibold">
-                            {fee.discount} ؋
-                          </span>
-                        </InfoField>
-                        <InfoField label="Paid">
-                          <span className="tabular-nums font-semibold">
-                            {fee.feePaid || "0"} ؋
-                          </span>
-                        </InfoField>
-                        <InfoField label="Unpaid">
-                          <span className="tabular-nums text-red-600 font-semibold">
-                            {fee.feeUnpaid || "0"} ؋
-                          </span>
-                        </InfoField>
-                        <p className="col-span-3 text-xs text-muted-foreground font-semibold">
-                          {fee.paymentDate &&
-                            ` Paid · ${fee.paymentDate.toLocaleDateString()}`}
-                        </p>
+                        {fee && (
+                          <div className="grid grid-cols-4 gap-3">
+                            <InfoField label="Fee">
+                              <span className="tabular-nums font-semibold">
+                                {fee.feeToBePaid} ؋
+                              </span>
+                            </InfoField>
+                            <InfoField label="Discount">
+                              <span className="tabular-nums font-semibold">
+                                {fee.discount} ؋
+                              </span>
+                            </InfoField>
+                            <InfoField label="Paid">
+                              <span className="tabular-nums font-semibold">
+                                {fee.feePaid || "0"} ؋
+                              </span>
+                            </InfoField>
+                            <InfoField label="Unpaid">
+                              <span className="tabular-nums text-red-600 font-semibold">
+                                {fee.feeUnpaid || "0"} ؋
+                              </span>
+                            </InfoField>
+                            <p className="col-span-3 text-xs text-muted-foreground font-semibold">
+                              {fee.paymentDate &&
+                                ` Paid · ${fee.paymentDate.toLocaleDateString()}`}
+                            </p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </AccordionContent>
+                  </AccordionItem>
                 );
               })}
-            </div>
+            </Accordion>
           )}
         </CardContent>
       </Card>
@@ -1093,6 +1202,15 @@ export default function StudentProfilePage() {
           setIsEditFeeOpen(false);
           setSelectedFee(null);
         }}
+      />
+      {/* Print preview for a fee's latest receipt (opened from the Print button) */}
+      <ReceiptPreview
+        receipt={receiptPreview}
+        open={receiptOpen}
+        onOpenChange={setReceiptOpen}
+        onPrinted={() =>
+          queryClient.invalidateQueries({ queryKey: ["/api/receipts", id] })
+        }
       />
       <StudentAvatarDialog
         student={student}
