@@ -395,7 +395,7 @@ export default function ProgramsClient() {
         actions={
           <ProgramFormDialog
             trigger={
-              <Button className="sm:w-auto">
+              <Button className="sm:w-auto w-full">
                 <Plus />
                 New Program
               </Button>
