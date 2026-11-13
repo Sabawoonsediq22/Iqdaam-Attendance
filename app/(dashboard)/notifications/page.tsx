@@ -287,6 +287,8 @@ export default function NotificationsPage() {
         return <UserCheck className="w-5 h-5 text-info" />;
       case "fee":
         return <Coins className="w-5 h-5 text-success" />;
+      case "expense":
+        return <Coins className="w-5 h-5 text-warning" />;
       default:
         return <Info className="w-5 h-5 text-muted-foreground" />;
     }
@@ -308,6 +310,8 @@ export default function NotificationsPage() {
         return "border-info/40";
       case "fee":
         return "border-success/40";
+      case "expense":
+        return "border-warning/40";
       default:
         return "border-border";
     }

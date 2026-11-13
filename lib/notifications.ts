@@ -15,8 +15,9 @@ export interface NotificationData {
     | "class"
     | "student"
     | "attendance"
-    | "fee";
-  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program" | "teacher";
+    | "fee"
+    | "expense";
+  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program" | "teacher" | "expense";
   entityId?: string;
   actorName?: string;
   action?: string;
@@ -409,5 +410,32 @@ export const notificationTemplates = {
     entityType: "fee" as const,
     actorName,
     action: "paid",
+  }),
+
+  expenseRecorded: (title: string, amount: string, actorName: string) => ({
+    title: "Expense Recorded",
+    message: `**${actorName}** recorded an expense of ${amount}؋ — ${title}.`,
+    type: "expense" as const,
+    entityType: "expense" as const,
+    actorName,
+    action: "recorded",
+  }),
+
+  expenseUpdated: (title: string, actorName: string) => ({
+    title: "Expense Updated",
+    message: `**${actorName}** updated the expense record "${title}".`,
+    type: "expense" as const,
+    entityType: "expense" as const,
+    actorName,
+    action: "updated",
+  }),
+
+  expenseCancelled: (title: string, reason: string, actorName: string) => ({
+    title: "Expense Cancelled",
+    message: `**${actorName}** cancelled the expense "${title}". Reason: ${reason}.`,
+    type: "warning" as const,
+    entityType: "expense" as const,
+    actorName,
+    action: "cancelled",
   }),
 };

@@ -17,7 +17,8 @@ export interface NotificationEmailData {
     | "class"
     | "student"
     | "attendance"
-    | "fee";
+    | "fee"
+    | "expense";
 }
 
 export async function sendPasswordResetEmail({
