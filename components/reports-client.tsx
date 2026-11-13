@@ -87,6 +87,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -462,60 +463,56 @@ export default function ReportsClient({ students, classes }: Props) {
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Dialog
+            <ResponsiveDialog
               open={scheduleDialogOpen}
               onOpenChange={setScheduleDialogOpen}
+              title={
+                <span className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+                  >
+                    <Mail className="h-4 w-4" />
+                  </span>
+                  <span>Schedule Email Report</span>
+                </span>
+              }
+              description="Reports are sent automatically using the filters currently applied."
+              contentClassName="sm:max-w-md"
             >
-              <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <span
-                      aria-hidden
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-                    >
-                      <Mail className="h-4 w-4" />
-                    </span>
-                    <span>Schedule Email Report</span>
-                  </DialogTitle>
-                  <DialogDescription>
-                    Reports are sent automatically using the filters currently
-                    applied.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="email">Email Address</Label>
-                    <Input
-                      id="email"
-                      type="email"
-                      placeholder="Enter email address"
-                      value={scheduleEmail}
-                      onChange={(e) => setScheduleEmail(e.target.value)}
-                    />
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {scheduleType === "weekly"
-                      ? "Weekly reports are sent every Sunday at 9 AM."
-                      : "Monthly reports are sent on the 1st of each month at 9 AM."}
-                  </p>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email Address</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="Enter email address"
+                    value={scheduleEmail}
+                    onChange={(e) => setScheduleEmail(e.target.value)}
+                  />
                 </div>
-                <DialogFooter className="border-t pt-4">
-                  <Button
-                    variant="outline"
-                    onClick={() => setScheduleDialogOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={scheduleReport}
-                    disabled={scheduling || !scheduleEmail}
-                  >
-                    {scheduling && <Loader2 className="animate-spin" />}
-                    {scheduling ? "Scheduling..." : "Schedule Report"}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+                <p className="text-sm text-muted-foreground">
+                  {scheduleType === "weekly"
+                    ? "Weekly reports are sent every Sunday at 9 AM."
+                    : "Monthly reports are sent on the 1st of each month at 9 AM."}
+                </p>
+              </div>
+              <DialogFooter className="border-t pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => setScheduleDialogOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={scheduleReport}
+                  disabled={scheduling || !scheduleEmail}
+                >
+                  {scheduling && <Loader2 className="animate-spin" />}
+                  {scheduling ? "Scheduling..." : "Schedule Report"}
+                </Button>
+              </DialogFooter>
+            </ResponsiveDialog>
             <Dialog open={manageDialogOpen} onOpenChange={setManageDialogOpen}>
               <DialogContent className="sm:max-w-4xl">
                 <DialogHeader>

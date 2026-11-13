@@ -27,15 +27,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { ClassWithTeacher, Student, StudentClass } from "@/lib/schema";
 import { Input } from "./ui/input";
 import { useState, useMemo, useEffect } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState as SharedEmptyState } from "@/components/empty-state";
@@ -710,138 +702,137 @@ function EditClassModal({
   );
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <PencilIcon className="h-4 w-4" />
+          </span>
+          <span>Edit Class</span>
+        </span>
+      }
+      description="Modify class details such as name, teacher, schedule, and dates."
+      contentClassName="sm:max-w-xl"
+    >
       {/* Edit form dialog: standard width scale (sm:max-w-xl) */}
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <PencilIcon className="h-4 w-4" />
-            </span>
-            <span>Edit Class</span>
-          </DialogTitle>
-          <DialogDescription>
-            Modify class details such as name, teacher, schedule, and dates.
-          </DialogDescription>
-        </DialogHeader>
-
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="rounded-lg border bg-muted/30 p-4">
-              {/* Form */}
-              <div className="space-y-4">
-                <ClassNameField control={form.control} />
-                {/* Editing keeps the "No program" option for legacy classes
-                    that predate the program hierarchy */}
-                <ProgramSelectField control={form.control} allowNone />
-                {/* Teachers are picked from registered records instead of
-                    free-typed */}
-                <TeacherSelectField control={form.control} />
-                {/* Start Time / End Time + duration */}
-                <ClassTimeFields />
-              <div className="flex flex-col gap-4 sm:flex-row">
-                <FormField
-                  control={form.control}
-                  name="startDate"
-                  render={({ field }) => (
-                    <FormItem className="flex-1">
-                      <FormLabel>Start Date *</FormLabel>
-                      <FormControl>
-                        <Input type="date" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="endDate"
-                  render={({ field }) => (
-                    <FormItem className="flex-1">
-                      <FormLabel>End Date (Optional)</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="date"
-                          {...field}
-                          value={field.value || ""}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-                <FormField
-                  control={form.control}
-                  name="fee"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Class Fee *</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="0.00"
-                          {...field}
-                          value={field.value ?? ""}
-                          onChange={(e) => field.onChange(e.target.value)}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="description"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Description</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="Enter class description (optional)"
-                          className="resize-none"
-                          {...field}
-                          value={field.value || ""}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <div className="rounded-lg border bg-muted/30 p-4">
+            {/* Form */}
+            <div className="space-y-4">
+              <ClassNameField control={form.control} />
+              {/* Editing keeps the "No program" option for legacy classes
+                  that predate the program hierarchy */}
+              <ProgramSelectField control={form.control} allowNone />
+              {/* Teachers are picked from registered records instead of
+                  free-typed */}
+              <TeacherSelectField control={form.control} />
+              {/* Start Time / End Time + duration */}
+              <ClassTimeFields />
+            <div className="flex flex-col gap-4 sm:flex-row">
+              <FormField
+                control={form.control}
+                name="startDate"
+                render={({ field }) => (
+                  <FormItem className="flex-1">
+                    <FormLabel>Start Date *</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="endDate"
+                render={({ field }) => (
+                  <FormItem className="flex-1">
+                    <FormLabel>End Date (Optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="date"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
 
-            <DialogFooter className="border-t pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                {isSubmitting ? "Updating..." : "Update Class"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              <FormField
+                control={form.control}
+                name="fee"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Class Fee *</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        {...field}
+                        value={field.value ?? ""}
+                        onChange={(e) => field.onChange(e.target.value)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Description</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        placeholder="Enter class description (optional)"
+                        className="resize-none"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              {isSubmitting && <Loader2 className="animate-spin" />}
+              {isSubmitting ? "Updating..." : "Update Class"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Form>
+    </ResponsiveDialog>
   );
 }
 

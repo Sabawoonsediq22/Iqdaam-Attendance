@@ -26,8 +26,9 @@ interface ResponsiveDialogProps {
   children: React.ReactNode
   open?: boolean
   onOpenChange?: (open: boolean) => void
-  title: string
-  description?: string
+  /** Plain text or custom header content (e.g. an icon + title). */
+  title: React.ReactNode
+  description?: React.ReactNode
   trigger?: React.ReactNode
   footer?: React.ReactNode
   /**

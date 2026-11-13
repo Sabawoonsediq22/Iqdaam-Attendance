@@ -2,14 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import ImageUploader from "@/components/ImageUploader";
 import type { TeacherWithCount } from "@/hooks/use-teachers";
 import { deleteAvatarByUrl, uploadAvatarFile } from "@/lib/avatars";
@@ -81,34 +74,24 @@ export function TeacherAvatarDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <Camera className="h-4 w-4" />
-            </span>
-            <span>Profile Photo</span>
-          </DialogTitle>
-          <DialogDescription>
-            Upload a photo from your device or take one with the camera.
-          </DialogDescription>
-        </DialogHeader>
-
-        <ImageUploader
-          mode="deferred"
-          subject="teacher"
-          initialPreview={teacher.avatar ?? ""}
-          onCrop={(picked) => {
-            setFile(picked);
-            setTouched(true);
-          }}
-        />
-
-        <DialogFooter className="border-t pt-4">
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={handleClose}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <Camera className="h-4 w-4" />
+          </span>
+          <span>Profile Photo</span>
+        </span>
+      }
+      description="Upload a photo from your device or take one with the camera."
+      contentClassName="sm:max-w-md"
+      footer={
+        <>
           <Button
             type="button"
             variant="outline"
@@ -127,9 +110,19 @@ export function TeacherAvatarDialog({
             {isSaving && <Loader2 className="animate-spin" />}
             {isSaving ? "Saving..." : "Save Photo"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <ImageUploader
+        mode="deferred"
+        subject="teacher"
+        initialPreview={teacher.avatar ?? ""}
+        onCrop={(picked) => {
+          setFile(picked);
+          setTouched(true);
+        }}
+      />
+    </ResponsiveDialog>
   );
 }
 

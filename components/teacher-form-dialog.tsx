@@ -3,15 +3,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Form,
   FormControl,
@@ -212,27 +205,29 @@ export function TeacherFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <GraduationCap className="h-4 w-4" />
-            </span>
-            <span>{isEdit ? "Edit Teacher" : "Add Teacher"}</span>
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit
-              ? "Update the teacher's details. Classes already assigned to them are kept."
-              : "Register a teacher once and select them on every class instead of retyping their name."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <Form {...form}>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <GraduationCap className="h-4 w-4" />
+          </span>
+          <span>{isEdit ? "Edit Teacher" : "Add Teacher"}</span>
+        </span>
+      }
+      description={
+        isEdit
+          ? "Update the teacher's details. Classes already assigned to them are kept."
+          : "Register a teacher once and select them on every class instead of retyping their name."
+      }
+      contentClassName="sm:max-w-xl"
+    >
+      <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             <div className="rounded-lg border bg-muted/30 p-4">
               <div className="space-y-4">
@@ -489,8 +484,7 @@ export function TeacherFormDialog({
             </DialogFooter>
           </form>
         </Form>
-      </DialogContent>
-    </Dialog>
+    </ResponsiveDialog>
   );
 }
 

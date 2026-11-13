@@ -1,13 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ResponsiveDialog } from "@/components/responsive-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useInvalidateExpenseData, type ExpenseWithDetails } from "@/hooks/use-expenses";
 import { humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, XCircle } from "lucide-react";
 
 interface ExpenseCancelDialogProps {
   expense: ExpenseWithDetails | null;
@@ -56,17 +63,59 @@ export function ExpenseCancelDialog({
   };
 
   return (
-    <ResponsiveDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Cancel Expense?"
-      description="The record is kept for financial history but excluded from all totals."
-      footer={
-        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive"
+            >
+              <XCircle className="h-4 w-4" />
+            </span>
+            <span>Cancel Expense?</span>
+          </DialogTitle>
+          <DialogDescription>
+            The record is kept for financial history but excluded from all
+            totals.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <p className="text-sm">
+            You are cancelling{" "}
+            <span className="font-medium">{expense?.title}</span> for{" "}
+            <span className="font-medium">{expense?.amount}؋</span>. This cannot
+            be undone from here — a cancelled expense stays visible and can be
+            reviewed, but its amount no longer counts toward any totals.
+          </p>
+          <div className="space-y-2">
+            <label
+              htmlFor="cancel-reason"
+              className="text-sm font-medium leading-none"
+            >
+              Reason (required)
+            </label>
+            <Textarea
+              id="cancel-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Recorded for the wrong month"
+              maxLength={300}
+              rows={3}
+            />
+            <p className="text-xs text-muted-foreground">
+              Saved with the record along with who cancelled it and when.
+            </p>
+          </div>
+        </div>
+
+        <DialogFooter className="border-t pt-4">
           <Button
             variant="outline"
             disabled={cancelling}
             onClick={() => onOpenChange(false)}
+            className="w-full sm:w-auto"
           >
             Keep Expense
           </Button>
@@ -74,41 +123,13 @@ export function ExpenseCancelDialog({
             variant="destructive"
             disabled={cancelling || reason.trim().length < 3}
             onClick={handleCancel}
+            className="w-full sm:w-auto"
           >
             {cancelling && <Loader2 className="animate-spin" />}
             Cancel Expense
           </Button>
-        </div>
-      }
-    >
-      <div className="space-y-3">
-        <p className="text-sm">
-          You are cancelling{" "}
-          <span className="font-medium">{expense?.title}</span> for{" "}
-          <span className="font-medium">{expense?.amount}؋</span>. This cannot
-          be undone from here — a cancelled expense stays visible and can be
-          reviewed, but its amount no longer counts toward any totals.
-        </p>
-        <div className="space-y-2">
-          <label
-            htmlFor="cancel-reason"
-            className="text-sm font-medium leading-none"
-          >
-            Reason (required)
-          </label>
-          <Textarea
-            id="cancel-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. Recorded for the wrong month"
-            maxLength={300}
-            rows={3}
-          />
-          <p className="text-xs text-muted-foreground">
-            Saved with the record along with who cancelled it and when.
-          </p>
-        </div>
-      </div>
-    </ResponsiveDialog>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

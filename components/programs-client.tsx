@@ -4,15 +4,8 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -136,96 +129,97 @@ function ProgramFormDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <LibraryBig className="h-4 w-4" />
-            </span>
-            <span>{isEdit ? "Edit Program" : "Create Program"}</span>
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit
-              ? "Update the program details. Classes already assigned to it are kept."
-              : "Group related classes under educational programs such as DEL, DIT, or Web Development."}
-          </DialogDescription>
-        </DialogHeader>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={trigger}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <LibraryBig className="h-4 w-4" />
+          </span>
+          <span>{isEdit ? "Edit Program" : "Create Program"}</span>
+        </span>
+      }
+      description={
+        isEdit
+          ? "Update the program details. Classes already assigned to it are kept."
+          : "Group related classes under educational programs such as DEL, DIT, or Web Development."
+      }
+      contentClassName="sm:max-w-xl"
+    >
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <div className="rounded-lg border bg-muted/30 p-4">
+            <div className="space-y-4">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Program Name *</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="e.g., Diploma in English Language"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="space-y-4">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Program Name *</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder="e.g., Diploma in English Language"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="description"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Description</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          placeholder="What does this program cover? (optional)"
-                          rows={3}
-                          className="resize-none"
-                          {...field}
-                          value={field.value ?? ""}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Description</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        placeholder="What does this program cover? (optional)"
+                        rows={3}
+                        className="resize-none"
+                        {...field}
+                        value={field.value ?? ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
+          </div>
 
-            <DialogFooter className="border-t pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                {isSubmitting
-                  ? "Saving..."
-                  : isEdit
-                    ? "Update Program"
-                    : "Create Program"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              {isSubmitting && <Loader2 className="animate-spin" />}
+              {isSubmitting
+                ? "Saving..."
+                : isEdit
+                  ? "Update Program"
+                  : "Create Program"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Form>
+    </ResponsiveDialog>
   );
 }
 

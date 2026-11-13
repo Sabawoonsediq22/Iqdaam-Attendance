@@ -7,14 +7,8 @@ import { HourFilter } from "./hour-filter";
 import { MonthFilter } from "./month-filter";
 import { ActiveFilterChips } from "./active-filter-chips";
 import type { Class } from "@/lib/schema";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Form,
   FormControl,
@@ -136,104 +130,62 @@ export function AddClassFormContent({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <BookOpen className="h-4 w-4" />
-            </span>
-            <span>Create Class</span>
-          </DialogTitle>
-          <DialogDescription>
-            Enter class details such as name, teacher, schedule, and dates.
-          </DialogDescription>
-        </DialogHeader>
+    <ResponsiveDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <BookOpen className="h-4 w-4" />
+          </span>
+          <span>Create Class</span>
+        </span>
+      }
+      description="Enter class details such as name, teacher, schedule, and dates."
+      contentClassName="sm:max-w-xl"
+    >
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <div className="rounded-lg border bg-muted/30 p-4">
+            <div className="space-y-4">
+              <ClassNameField control={form.control} />
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="space-y-4">
-                <ClassNameField control={form.control} />
+              {/* New classes must belong to a program (required) */}
+              <ProgramSelectField control={form.control} />
 
-                {/* New classes must belong to a program (required) */}
-                <ProgramSelectField control={form.control} />
+              {/* Teachers are picked from registered records instead of
+                  free-typed, so names stay consistent across classes */}
+              <TeacherSelectField control={form.control} />
 
-                {/* Teachers are picked from registered records instead of
-                    free-typed, so names stay consistent across classes */}
-                <TeacherSelectField control={form.control} />
+              {/* Start Time / End Time + duration */}
+              <ClassTimeFields />
 
-                {/* Start Time / End Time + duration */}
-                <ClassTimeFields />
-
-                <div className="flex flex-col gap-4 sm:flex-row">
-                  <FormField
-                    control={form.control}
-                    name="startDate"
-                    render={({ field }) => (
-                      <FormItem className="flex-1">
-                        <FormLabel>Start Date *</FormLabel>
-                        <FormControl>
-                          <Input type="date" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={form.control}
-                    name="endDate"
-                    render={({ field }) => (
-                      <FormItem className="flex-1">
-                        <FormLabel>End Date (Optional)</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="date"
-                            {...field}
-                            value={field.value || ""}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
-
+              <div className="flex flex-col gap-4 sm:flex-row">
                 <FormField
                   control={form.control}
-                  name="fee"
+                  name="startDate"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Class Fee *</FormLabel>
+                    <FormItem className="flex-1">
+                      <FormLabel>Start Date *</FormLabel>
                       <FormControl>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="0.00"
-                          {...field}
-                          value={field.value ?? ""}
-                          onChange={(e) => field.onChange(e.target.value)}
-                        />
+                        <Input type="date" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-
                 <FormField
                   control={form.control}
-                  name="description"
+                  name="endDate"
                   render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Description</FormLabel>
+                    <FormItem className="flex-1">
+                      <FormLabel>End Date (Optional)</FormLabel>
                       <FormControl>
-                        <Textarea
-                          placeholder="Enter class description (optional)"
-                          rows={3}
+                        <Input
+                          type="date"
                           {...field}
                           value={field.value || ""}
                         />
@@ -243,31 +195,72 @@ export function AddClassFormContent({
                   )}
                 />
               </div>
-            </div>
 
-            <DialogFooter className="border-t pt-4">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full sm:w-auto"
-              >
-                {isSubmitting && <Loader2 className="animate-spin" />}
-                {isSubmitting ? "Creating..." : "Create Class"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+              <FormField
+                control={form.control}
+                name="fee"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Class Fee *</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        {...field}
+                        value={field.value ?? ""}
+                        onChange={(e) => field.onChange(e.target.value)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Description</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        placeholder="Enter class description (optional)"
+                        rows={3}
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              {isSubmitting && <Loader2 className="animate-spin" />}
+              {isSubmitting ? "Creating..." : "Create Class"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Form>
+    </ResponsiveDialog>
   );
 }
 

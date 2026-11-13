@@ -2,14 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Form,
   FormControl,
@@ -183,180 +177,181 @@ export default function EditFeeModal({
 
   return (
     <>
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <ResponsiveDialog
+      open={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+      title={
+        <span className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
+            <DollarSign className="h-4 w-4" />
+          </span>
+          <span>Edit Fee Payment</span>
+        </span>
+      }
+      description="Update the amounts and payment date for this fee record."
+      contentClassName="sm:max-w-lg"
+    >
       {/* Edit form dialog: standard width scale (sm:max-w-lg) */}
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <DollarSign className="h-4 w-4" />
-            </span>
-            <span>Edit Fee Payment</span>
-          </DialogTitle>
-          <DialogDescription>
-            Update the amounts and payment date for this fee record.
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Fee summary */}
-        <div className="space-y-2 rounded-lg border bg-muted/30 p-4">
-          <div className="flex items-center gap-2">
-            <User className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <h4 className="text-sm font-medium text-foreground">
-              {fee.studentName}
-            </h4>
-          </div>
-          <div className="flex items-center gap-2">
-            <GraduationCap className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Class: {fee.className} | Program | Teacher: {fee.teacherName}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <DollarSign className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Class Fee: {parseFloat(fee.feeToBePaid).toLocaleString()}؋
-            </p>
-          </div>
+      <div className="space-y-4">
+      {/* Fee summary */}
+      <div className="space-y-2 rounded-lg border bg-muted/30 p-4">
+        <div className="flex items-center gap-2">
+          <User className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <h4 className="text-sm font-medium text-foreground">
+            {fee.studentName}
+          </h4>
         </div>
+        <div className="flex items-center gap-2">
+          <GraduationCap className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">
+            Class: {fee.className} | Program | Teacher: {fee.teacherName}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <DollarSign className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">
+            Class Fee: {parseFloat(fee.feeToBePaid).toLocaleString()}؋
+          </p>
+        </div>
+      </div>
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)}>
-          <div className="space-y-4 border bg-muted/30 p-4 rounded shadow">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-md border bg-background p-3">
-                <p className="text-xs text-muted-foreground">Class Fee</p>
-                <p className="text-sm font-medium">
-                  {parseFloat(fee.feeToBePaid).toLocaleString()}؋
-                </p>
-              </div>
-              <div className="rounded-md border bg-background p-3">
-                <p className="text-xs text-muted-foreground">Amount Unpaid</p>
-                <p className="text-sm font-medium text-destructive">
-                  {calculatedUnpaid.toLocaleString(undefined, {
-                    minimumFractionDigits: 0,
-                    maximumFractionDigits: 2,
-                  })}؋
-                </p>
-              </div>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)}>
+        <div className="space-y-4 border bg-muted/30 p-4 rounded shadow">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-md border bg-background p-3">
+              <p className="text-xs text-muted-foreground">Class Fee</p>
+              <p className="text-sm font-medium">
+                {parseFloat(fee.feeToBePaid).toLocaleString()}؋
+              </p>
             </div>
-            <FormField
-              control={form.control}
-              name="discount"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Discount</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="Enter discount (؋)"
-                      {...field}
-                      value={field.value || ""}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="feePaid"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Amount Paid</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="Enter amount paid (؋)"
-                      {...field}
-                      value={field.value || ""}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-              control={form.control}
-              name="paymentDate"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Payment Date</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="date"
-                      {...field}
-                      value={field.value || ""}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-              <div className="space-y-2">
-                <FormLabel>Payment Method</FormLabel>
-                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                  <SelectTrigger><SelectValue placeholder="Select method" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cash">Cash</SelectItem>
-                    <SelectItem value="card">Card</SelectItem>
-                    <SelectItem value="online">Online</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+            <div className="rounded-md border bg-background p-3">
+              <p className="text-xs text-muted-foreground">Amount Unpaid</p>
+              <p className="text-sm font-medium text-destructive">
+                {calculatedUnpaid.toLocaleString(undefined, {
+                  minimumFractionDigits: 0,
+                  maximumFractionDigits: 2,
+                })}؋
+              </p>
             </div>
-            <div className="space-y-2">
-              <FormLabel>Notes (optional)</FormLabel>
-              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Payment notes" />
-            </div>
-            {savedReceipt && (
-              <div className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm">
-                Payment recorded. Receipt <strong>{savedReceipt.receiptNumber}</strong> generated.
-              </div>
-            )}
           </div>
-            <DialogFooter className="border-t pt-4">
+          <FormField
+            control={form.control}
+            name="discount"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Discount</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Enter discount (؋)"
+                    {...field}
+                    value={field.value || ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="feePaid"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Amount Paid</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Enter amount paid (؋)"
+                    {...field}
+                    value={field.value || ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField
+            control={form.control}
+            name="paymentDate"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Payment Date</FormLabel>
+                <FormControl>
+                  <Input
+                    type="date"
+                    {...field}
+                    value={field.value || ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+            <div className="space-y-2">
+              <FormLabel>Payment Method</FormLabel>
+              <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                <SelectTrigger><SelectValue placeholder="Select method" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="card">Card</SelectItem>
+                  <SelectItem value="online">Online</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <FormLabel>Notes (optional)</FormLabel>
+            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Payment notes" />
+          </div>
+          {savedReceipt && (
+            <div className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm">
+              Payment recorded. Receipt <strong>{savedReceipt.receiptNumber}</strong> generated.
+            </div>
+          )}
+        </div>
+          <DialogFooter className="border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
+              Close
+            </Button>
+            {savedReceipt ? (
+              <Button type="button" onClick={() => setReceiptOpen(true)} className="w-full sm:w-auto">
+                <Printer className="h-4 w-4" /> View Receipt
+              </Button>
+            ) : (
               <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
+                type="submit"
                 disabled={isSubmitting}
                 className="w-full sm:w-auto"
               >
-                Close
+                {isSubmitting && <Loader2 className="animate-spin" />}
+                {isSubmitting ? "Updating..." : "Update Fee"}
               </Button>
-              {savedReceipt ? (
-                <Button type="button" onClick={() => setReceiptOpen(true)} className="w-full sm:w-auto">
-                  <Printer className="h-4 w-4" /> View Receipt
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full sm:w-auto"
-                >
-                  {isSubmitting && <Loader2 className="animate-spin" />}
-                  {isSubmitting ? "Updating..." : "Update Fee"}
-                </Button>
-              )}
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+            )}
+          </DialogFooter>
+        </form>
+      </Form>
+      </div>
+    </ResponsiveDialog>
     {receiptPreview}
     </>
   );
