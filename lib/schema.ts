@@ -12,6 +12,7 @@ import {
   integer,
   uniqueIndex,
   foreignKey,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -384,6 +385,164 @@ export const userPreferences = pgTable("user_preferences", {
     .default(sql`now()`),
 });
 
+// ── Expense management ─────────────────────────────────────────────────────
+// Expenses are a separate money-out ledger (they are never mixed into the
+// fees/receipts income flow); they are only aggregated together with income
+// at read time (financial summary). Categories are configurable, NOT
+// hardcoded: the tables are seeded with defaults by the migration, and the
+// UI always reads them from the API.
+
+// Relationships: One-to-many with expenses (a category is referenced by many
+// expenses). Deletion is guarded at the API level — a category that has
+// expenses can only be deactivated; the FK falls back to RESTRICT so the
+// database refuses a delete that would orphan financial records.
+export const expenseCategories = pgTable(
+  "expense_categories",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Display name, e.g. "Staff Salaries". Uniqueness is case-insensitive and
+    // enforced by expense_categories_name_lower_idx below.
+    name: text("name").notNull(),
+    description: text("description"),
+    // Inactive categories stay selectable in filters/history but are hidden
+    // from the create-expense form (mirrors teachers.isActive semantics).
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    nameLowerIdx: uniqueIndex("expense_categories_name_lower_idx").on(
+      sql`lower(${table.name})`
+    ),
+  })
+);
+
+// Relationships: Many-to-one with expenseCategories and users (recordedBy,
+// cancelledBy). Expenses are never hard-deleted: wrong entries are CANCELLED
+// (status change) so financial history is preserved; the RESTRICT foreign
+// keys from expense_audits/expense_attachments back into this table make any
+// manual hard delete fail loudly instead of silently destroying history.
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    title: text("title").notNull(),
+    // numeric(10,2) — exact decimal, returned as a string, matching
+    // classes.fee / fees / receipts. Never use floats for money.
+    amount: decimal("amount", { precision: 10, scale: 2 }).notNull(),
+    categoryId: varchar("category_id")
+      .notNull()
+      .references(() => expenseCategories.id, { onDelete: "restrict" }),
+    // Canonical `YYYY-MM-DD` calendar date (lib/dates.ts), like
+    // fees.paymentDate, so values round-trip exactly as picked.
+    paymentDate: date("payment_date").notNull(),
+    // Validated against PAYMENT_METHODS (shared with receipts).
+    paymentMethod: varchar("payment_method").notNull().default("cash"),
+    // Optional payee/vendor name — plain text is enough; no vendor table.
+    recipient: text("recipient"),
+    notes: text("notes"),
+    // 'recorded' | 'cancelled'. Cancelled rows are excluded from all
+    // financial totals but remain visible in the list/detail/audit.
+    status: varchar("status").notNull().default("recorded"),
+    // Always set server-side from the session user — never from the request
+    // body (mirrors receipts.receivedBy).
+    recordedBy: varchar("recorded_by")
+      .notNull()
+      .references(() => users.id),
+    cancelledBy: varchar("cancelled_by").references(() => users.id),
+    cancelledAt: timestamp("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    // Postgres does not auto-index FK columns; category joins/filters, date
+    // range reports and status filters all need these.
+    categoryIdIdx: index("expenses_category_id_idx").on(table.categoryId),
+    paymentDateIdx: index("expenses_payment_date_idx").on(table.paymentDate),
+    statusIdx: index("expenses_status_idx").on(table.status),
+    recordedByIdx: index("expenses_recorded_by_idx").on(table.recordedBy),
+    createdAtIdx: index("expenses_created_at_idx").on(table.createdAt),
+  })
+);
+
+// Relationships: Many-to-one with expenses and users (changedBy). Append-only
+// audit trail — the per-change attribution mechanism for expenses. Rows are
+// written in the same transaction as the mutation they describe.
+export const expenseAudits = pgTable(
+  "expense_audits",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // RESTRICT (not cascade): an expense row must never disappear while its
+    // audit history still exists.
+    expenseId: varchar("expense_id")
+      .notNull()
+      .references(() => expenses.id, { onDelete: "restrict" }),
+    // 'created' | 'updated' | 'cancelled'
+    action: varchar("action").notNull(),
+    changedBy: varchar("changed_by")
+      .notNull()
+      .references(() => users.id),
+    changedAt: timestamp("changed_at")
+      .notNull()
+      .default(sql`now()`),
+    // Field-level snapshots built by buildAuditDiff() (lib/finance.ts):
+    // before = previous values of the changed fields (null for 'created'),
+    // after = new values. JSON-serializable, kept small and diffable.
+    before: jsonb("before"),
+    after: jsonb("after"),
+    note: text("note"),
+  },
+  (table) => ({
+    expenseIdIdx: index("expense_audits_expense_id_idx").on(table.expenseId),
+    changedAtIdx: index("expense_audits_changed_at_idx").on(table.changedAt),
+  })
+);
+
+// Relationships: Many-to-one with expenses and users (uploadedBy). Receipt
+// photos / supporting documents uploaded to UploadThing; URLs are stored the
+// same way as avatars (plain text) and validated to point at utfs.io.
+export const expenseAttachments = pgTable(
+  "expense_attachments",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // RESTRICT (not cascade): attachments must never vanish with the expense.
+    expenseId: varchar("expense_id")
+      .notNull()
+      .references(() => expenses.id, { onDelete: "restrict" }),
+    url: text("url").notNull(),
+    name: text("name").notNull(),
+    size: integer("size"),
+    uploadedBy: varchar("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    expenseIdIdx: index("expense_attachments_expense_id_idx").on(
+      table.expenseId
+    ),
+  })
+);
+
 export const insertProgramSchema = createInsertSchema(programs, {
   name: (schema) =>
     schema
@@ -606,13 +765,15 @@ export const insertReceiptSchema = createInsertSchema(receipts, {
     schema.refine((val) => parseFloat(val) > 0, {
       message: "Amount paid must be greater than 0",
     }),
+  // Shared list with expenses (lib/schema.ts PAYMENT_METHODS) so receipts and
+  // expenses always accept the same set of methods. Additive: the historical
+  // cash/card/online/other values remain valid; bank_transfer is new.
   paymentMethod: (schema) =>
     schema
       .optional()
       .refine(
         (val) =>
-          val === undefined ||
-          ["cash", "card", "online", "other"].includes(val),
+          val === undefined || PAYMENT_METHODS.includes(val as PaymentMethod),
         { message: "Invalid payment method" }
       ),
 }).omit({
@@ -810,6 +971,113 @@ export const updateFeeSchema = createInsertSchema(fees, {
   classId: true,
 });
 
+// ── Expense management schemas ─────────────────────────────────────────────
+// Shared payment-method list used by BOTH expenses and receipts
+// (insertReceiptSchema above validates against it too).
+export const PAYMENT_METHODS = [
+  "cash",
+  "bank_transfer",
+  "card",
+  "online",
+  "other",
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const EXPENSE_STATUSES = ["recorded", "cancelled"] as const;
+export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
+
+export const insertExpenseCategorySchema = createInsertSchema(
+  expenseCategories,
+  {
+    name: (schema) =>
+      schema
+        .trim()
+        .min(2, "Category name must be at least 2 characters")
+        .max(100, "Category name must be 100 characters or fewer"),
+    description: (schema) =>
+      schema
+        .trim()
+        .max(300, "Description must be 300 characters or fewer")
+        .optional()
+        .nullable(),
+  }
+).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const updateExpenseCategorySchema = insertExpenseCategorySchema.partial();
+
+/**
+ * Amounts must be exact decimal strings with at most 2 decimal places, so
+ * stored values are canonical ("1200" → stored as numeric and returned as
+ * "1200.00" by Postgres anyway) and string comparisons/SUM aggregates never
+ * see "1200.5" vs "1200.50" drift. Note this is stricter than the fee
+ * schemas — expenses start clean, no legacy data is affected.
+ */
+export const insertExpenseSchema = createInsertSchema(expenses, {
+  title: (schema) =>
+    schema
+      .trim()
+      .min(2, "Expense title is required")
+      .max(150, "Expense title must be 150 characters or fewer"),
+  amount: (schema) =>
+    schema
+      .refine((val) => parseFloat(val) > 0, {
+        message: "Amount must be greater than 0",
+      })
+      .refine((val) => parseFloat(val) <= 99999999.99, {
+        message: "Amount is too large",
+      })
+      .refine((val) => /^\d+(\.\d{1,2})?$/.test(val), {
+        message: "Amount must have at most 2 decimal places",
+      }),
+  categoryId: (schema) =>
+    schema.min(1, "Category is required").uuid("Invalid category"),
+  paymentDate: (schema) =>
+    schema
+      .refine((val) => isIsoDate(val), "Enter a valid date")
+      .refine(
+        (val) => !isIsoDate(val) || val <= todayIsoDate(),
+        "Payment date cannot be in the future"
+      ),
+  paymentMethod: (schema) =>
+    schema.refine(
+      (val) => PAYMENT_METHODS.includes(val as PaymentMethod),
+      { message: "Invalid payment method" }
+    ),
+  recipient: (schema) =>
+    schema.trim().max(150, "Recipient must be 150 characters or fewer"),
+  notes: (schema) =>
+    schema.trim().max(500, "Notes must be 500 characters or fewer"),
+})
+  .omit({
+    // Server-set columns can never be spoofed through the request body.
+    id: true,
+    status: true,
+    recordedBy: true,
+    cancelledBy: true,
+    cancelledAt: true,
+    cancelReason: true,
+    createdAt: true,
+    updatedAt: true,
+  })
+  .extend({
+    // Duplicate-protection escape hatch: the API returns 409 with duplicate
+    // details unless the client explicitly re-submits after user
+    // confirmation (legitimate repeated expenses are never blocked).
+    confirmDuplicate: z.boolean().optional(),
+  });
+
+export const updateExpenseSchema = insertExpenseSchema
+  .partial()
+  .omit({ confirmDuplicate: true });
+
+export const cancelExpenseSchema = z.object({
+  reason: z.string().trim().min(3, "A cancellation reason is required").max(300),
+});
+
 // Combined schema for creating students with class assignment
 export const insertStudentWithClassSchema = insertStudentSchema.extend({
   classId: z.string().min(1, "Class selection is required"),
@@ -871,3 +1139,14 @@ export type Fee = typeof fees.$inferSelect;
 
 export type InsertReceipt = z.infer<typeof insertReceiptSchema>;
 export type Receipt = typeof receipts.$inferSelect;
+
+export type ExpenseCategory = typeof expenseCategories.$inferSelect;
+export type InsertExpenseCategory = z.infer<typeof insertExpenseCategorySchema>;
+export type UpdateExpenseCategory = z.infer<typeof updateExpenseCategorySchema>;
+
+export type Expense = typeof expenses.$inferSelect;
+export type InsertExpense = z.infer<typeof insertExpenseSchema>;
+export type UpdateExpense = z.infer<typeof updateExpenseSchema>;
+
+export type ExpenseAudit = typeof expenseAudits.$inferSelect;
+export type ExpenseAttachment = typeof expenseAttachments.$inferSelect;
