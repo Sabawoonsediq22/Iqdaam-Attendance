@@ -19,19 +19,21 @@ import {
   BarChart3,
   Zap,
   Target,
-  RefreshCw,
   ChevronRight,
-  Plus,
   ArrowRight,
   Phone,
   BookOpen,
+  Coins,
   Scale,
   Wallet,
+  UserPlus,
 } from "lucide-react";
 import { AttendanceBadge } from "@/components/attendance-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn, formatAFN, getStudentAvatarSrc } from "@/lib/utils";
 import { StatsCard } from "@/components/stats-card";
+import AddStudentModal from "@/components/AddStudentModal";
+import { AddClassFormContent } from "@/components/filters";
 import type { FinancialSummary } from "@/lib/finance";
 import {
   XAxis,
@@ -48,10 +50,10 @@ import {
 import type { Student, Attendance, Class } from "@/lib/schema";
 import { Loader } from "@/components/loader";
 import { EmptyState } from "@/components/empty-state";
-import { PageHeader } from "@/components/page-header";
 import { format, subDays, eachDayOfInterval } from "date-fns";
 import Link from "next/link";
 import { useOriginParam } from "@/hooks/use-origin";
+import { useSession } from "next-auth/react";
 
 interface Stats {
   totalStudents: number;
@@ -68,18 +70,21 @@ interface Stats {
  */
 export default function DashboardView() {
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [lastRefresh, setLastRefresh] = useState(new Date());
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
+  const [isAddClassOpen, setIsAddClassOpen] = useState(false);
 
   // Student rows open the profile page; recorded so its back button returns
   // here. The dashboard is statically prerendered, so it passes no query
   // string (useSearchParams would opt the route out of static generation).
   const origin = useOriginParam();
 
+  // Signed-in user, for the personalized greeting hero.
+  const { data: session } = useSession();
+  const firstName = session?.user?.name?.trim().split(" ")[0] || "there";
+
   const {
     data: stats,
     isLoading: statsLoading,
-    refetch: refetchStats,
   } = useQuery<Stats>({
     queryKey: ["/api/stats"],
     refetchInterval: 30000, // Refresh every 30 seconds
@@ -245,11 +250,6 @@ export default function DashboardView() {
       .slice(0, 2);
   };
 
-  const handleRefresh = () => {
-    refetchStats();
-    setLastRefresh(new Date());
-  };
-
   const getGreeting = () => {
     const hour = currentTime.getHours();
     if (hour < 12) return "Good morning";
@@ -263,41 +263,21 @@ export default function DashboardView() {
 
   return (
     <div className="space-y-6">
-      {/* Hero Section */}
-      <div className="relative overflow-hidden rounded-lg border border-primary/20 bg-linear-to-br from-primary/10 via-primary/5 to-transparent p-4 sm:p-6 lg:p-8">
-        <div className="relative z-10 space-y-4">
-          <PageHeader
-            title={`${getGreeting()}! 👋`}
-            description="Welcome to your attendance dashboard. Here's what's happening today."
-            actions={
-              <>
-                <Button asChild className="w-full sm:w-auto">
-                  <Link href="/attendance">
-                    <Plus />
-                    Quick Attendance
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" className="w-full sm:w-auto">
-                  <Link href="/reports">
-                    <BarChart3 />
-                    View Reports
-                  </Link>
-                </Button>
-              </>
-            }
-          />
-          <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-4">
-            <span>Last updated: {format(lastRefresh, "h:mm a")}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleRefresh}
-              className="w-fit"
-            >
-              <RefreshCw />
-              Refresh
-            </Button>
-          </div>
+      {/* Greeting Hero — text only, no actions; the Quick Actions card below
+          owns every action so shortcuts never live in two places. */}
+      <div className="relative overflow-hidden rounded-xl border border-primary/20 bg-linear-to-br from-primary/10 via-primary/5 to-transparent p-4 sm:p-6 lg:p-8">
+        <div className="relative z-10 space-y-1.5">
+          <h1
+            className="text-2xl font-bold tracking-tight sm:text-3xl"
+            data-testid="dashboard-greeting"
+          >
+            {getGreeting()}, {firstName}!{" "}
+            <span aria-hidden>👋</span>
+          </h1>
+          <p className="text-sm text-muted-foreground sm:text-base">
+            {format(currentTime, "EEEE, MMMM d, yyyy")} · Here's what's
+            happening at your center today.
+          </p>
         </div>
 
         {/* Background decoration - Responsive */}
@@ -305,9 +285,146 @@ export default function DashboardView() {
         <div className="absolute bottom-0 left-0 w-24 h-24 sm:w-36 sm:h-36 lg:w-48 lg:h-48 bg-primary/5 rounded-full translate-y-12 -translate-x-12 sm:translate-y-18 sm:-translate-x-18 lg:translate-y-24 lg:-translate-x-24 blur-xl sm:blur-2xl" />
       </div>
 
+      {/* Quick Actions — sits directly under the greeting so the day's most
+          common tasks are one click away. Attendance/finance records live in
+          exactly one place: here, never duplicated elsewhere on the page. */}
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="flex items-center gap-2">
+            <Zap className="h-5 w-5 text-primary shrink-0" />
+            <span className="truncate">Quick Actions</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
+          <Button
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            asChild
+          >
+            <Link href="/attendance" className="flex items-center gap-3">
+              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-success/10 flex items-center justify-center shrink-0">
+                <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
+              </div>
+              <div className="text-left min-w-0 flex-1">
+                <p className="font-semibold text-sm sm:text-base truncate">
+                  Take Attendance
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                  Mark students present or absent
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+            </Link>
+          </Button>
+
+          <AddStudentModal
+            onSuccess={() => {}}
+            trigger={
+              <Button
+                variant="outline"
+                className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+              >
+                <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-info/10 flex items-center justify-center shrink-0">
+                  <UserPlus className="h-4 w-4 sm:h-5 sm:w-5 text-info" />
+                </div>
+                <div className="text-left min-w-0 flex-1">
+                  <p className="font-semibold text-sm sm:text-base truncate">
+                    Add New Student
+                  </p>
+                  <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                    Enroll a student into a class
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+              </Button>
+            }
+          />
+
+          <Button
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            onClick={() => setIsAddClassOpen(true)}
+          >
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+              <BookOpen className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+            </div>
+            <div className="text-left min-w-0 flex-1">
+              <p className="font-semibold text-sm sm:text-base truncate">
+                Create Class
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                Set up a new class and schedule
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+          </Button>
+
+          <Button
+            asChild
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+          >
+            <Link href="/fees" className="flex items-center gap-3">
+              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+                <Coins className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+              </div>
+              <div className="text-left min-w-0 flex-1">
+                <p className="font-semibold text-sm sm:text-base truncate">
+                  Record Fee Payment
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                  Collect a student's fee payment
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+            </Link>
+          </Button>
+
+          <Button
+            asChild
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+          >
+            <Link href="/expenses" className="flex items-center gap-3">
+              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-warning/10 flex items-center justify-center shrink-0">
+                <Wallet className="h-4 w-4 sm:h-5 sm:w-5 text-warning" />
+              </div>
+              <div className="text-left min-w-0 flex-1">
+                <p className="font-semibold text-sm sm:text-base truncate">
+                  Record Expense
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                  Track money the center pays out
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+            </Link>
+          </Button>
+
+          <Button
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            onClick={() => setIsAbsentModalOpen(true)}
+          >
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-destructive/10 flex items-center justify-center shrink-0">
+              <UserX className="h-4 w-4 sm:h-5 sm:w-5 text-destructive" />
+            </div>
+            <div className="text-left min-w-0 flex-1">
+              <p className="font-semibold text-sm sm:text-base truncate">
+                View today's absent students
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                See who is marked absent today
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+          </Button>
+        </CardContent>
+      </Card>
+
       {/* Key Metrics Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card data-testid="stats-students" className="relative bg-card shadow">
+        <Card data-testid="stats-students" className="relative bg-card">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Students
@@ -338,7 +455,7 @@ export default function DashboardView() {
 
         <Card
           data-testid="stats-today's-attendance"
-          className={cn("relative bg-card shadow", todayCardBg)}
+          className={cn("relative bg-card", todayCardBg)}
         >
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -364,7 +481,7 @@ export default function DashboardView() {
 
         <Card
           data-testid="stats-this-week"
-          className={cn("relative bg-card shadow", weekCardBg)}
+          className={cn("relative bg-card", weekCardBg)}
         >
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -388,7 +505,7 @@ export default function DashboardView() {
           </CardContent>
         </Card>
 
-        <Card data-testid="stats-absent-today" className="flex flex-col bg-card shadow">
+        <Card data-testid="stats-absent-today" className="flex flex-col bg-card">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Absent Today
@@ -470,7 +587,7 @@ export default function DashboardView() {
       {/* Charts and Activity Grid */}
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
         {/* Attendance Trends Chart */}
-        <Card className="lg:col-span-2 shadow">
+        <Card className="lg:col-span-2">
           <CardHeader className="pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="min-w-0 flex-1">
@@ -536,7 +653,7 @@ export default function DashboardView() {
         </Card>
 
         {/* Attendance Distribution Pie Chart */}
-        <Card className="shadow">
+        <Card>
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2">
               <Activity className="h-5 w-5 text-primary shrink-0" />
@@ -587,10 +704,8 @@ export default function DashboardView() {
         </Card>
       </div>
 
-      {/* Bottom Section */}
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
-        {/* Recent Activity */}
-        <Card className="shadow">
+      {/* Recent Activity — full-width row now that Quick Actions lives up top */}
+      <Card>
           <CardHeader className="pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="min-w-0 flex-1">
@@ -680,135 +795,11 @@ export default function DashboardView() {
           </CardContent>
         </Card>
 
-        {/* Quick Actions & System Status */}
-        <div className="space-y-6">
-          {/* Quick Actions */}
-          <Card className="shadow">
-            <CardHeader className="pb-4">
-              <CardTitle className="flex items-center gap-2">
-                <Zap className="h-5 w-5 text-primary shrink-0" />
-                <span className="truncate">Quick Actions</span>
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">
-                Common tasks and shortcuts
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-3 px-4 sm:px-6">
-              <Button
-                variant="outline"
-                className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-                onClick={() => setIsAbsentModalOpen(true)}
-              >
-                <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                  <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-secondary-foreground" />
-                </div>
-                <div className="text-left min-w-0 flex-1">
-                  <p className="font-semibold text-sm sm:text-base truncate">
-                    View today's absent students
-                  </p>
-                  <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                    See who is marked absent today
-                  </p>
-                </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-              </Button>
-
-              <Button
-                asChild
-                variant="outline"
-                className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-              >
-                <Link href="/attendance" className="flex items-center gap-3">
-                  <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                    <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-secondary-foreground" />
-                  </div>
-                  <div className="text-left min-w-0 flex-1">
-                    <p className="font-semibold text-sm sm:text-base truncate">
-                      Take Attendance
-                    </p>
-                    <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                      Mark students present or absent
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                variant="outline"
-                className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-              >
-                <Link href="/students" className="flex items-center gap-3">
-                  <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                    <Users className="h-4 w-4 sm:h-5 sm:w-5 text-secondary-foreground" />
-                  </div>
-                  <div className="text-left min-w-0 flex-1">
-                    <p className="font-semibold text-sm sm:text-base truncate">
-                      Manage Students
-                    </p>
-                    <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                      Add or edit student information
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-                </Link>
-              </Button>
-
-              <Button
-                asChild
-                variant="outline"
-                className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-              >
-                <Link href="/reports" className="flex items-center gap-3">
-                  <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-secondary flex items-center justify-center shrink-0">
-                    <BarChart3 className="h-4 w-4 sm:h-5 sm:w-5 text-secondary-foreground" />
-                  </div>
-                  <div className="text-left min-w-0 flex-1">
-                    <p className="font-semibold text-sm sm:text-base truncate">
-                      View Reports
-                    </p>
-                    <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                      Generate detailed attendance reports
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-                </Link>
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* System Status */}
-          <Card className="shadow">
-            <CardHeader className="pb-4">
-              <CardTitle className="flex items-center gap-2">
-                <CheckCircle className="h-5 w-5 text-success" />
-                System Status
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Database</span>
-                <Badge variant="success">
-                  <CheckCircle className="h-3 w-3 mr-1" />
-                  Connected
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">API Services</span>
-                <Badge variant="success">
-                  <CheckCircle className="h-3 w-3 mr-1" />
-                  Online
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm">Version</span>
-                <Badge variant="secondary">1.0.0</Badge>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      <AddClassFormContent
+        open={isAddClassOpen}
+        onOpenChange={setIsAddClassOpen}
+        onSuccess={() => {}}
+      />
 
       <ResponsiveDialog
         open={isAbsentModalOpen}
