@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
 import { eq, gte, lte, SQL } from "drizzle-orm";
 import { attendance } from "@/lib/schema";
@@ -6,6 +7,15 @@ import { startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth,
 
 export async function GET(request: NextRequest) {
   try {
+    // Reports are admin-only everywhere in the app (sidebar, UI); the route
+    // was previously unauthenticated — closed as part of the expense module
+    // hardening (spec §10).
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type") || "daily";
     const startDateParam = searchParams.get("startDate");
