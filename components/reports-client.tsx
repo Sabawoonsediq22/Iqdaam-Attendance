@@ -106,9 +106,8 @@ import {
   Legend,
 } from "recharts";
 import { format } from "date-fns";
-import jsPDF from "jspdf";
-import { autoTable } from "jspdf-autotable";
-import * as XLSX from "xlsx";
+import { exportToCSV as exportToCSVUtil, exportToExcel as exportToExcelUtil, exportToPDF as exportToPDFUtil } from "@/lib/report-export";
+import { FinancialReportTab } from "@/components/reports/financial-report-tab";
 import type { Student, Class } from "@/lib/schema";
 
 interface ReportStudent {
@@ -283,74 +282,52 @@ export default function ReportsClient({ students, classes }: Props) {
   const exportToCSV = () => {
     if (!reportData) return;
 
-    const csvContent = [
-      ["Date", "Student", "Student ID", "Class", "Status"],
-      ...reportData.attendance.map((record) => [
+    exportToCSVUtil({
+      columns: ["Date", "Student", "Student ID", "Class", "Status"],
+      rows: reportData.attendance.map((record) => [
         record.date,
         record.student?.name || "Unknown",
         record.student?.studentId || "Unknown",
         record.class?.name || "Unknown",
         record.status,
       ]),
-    ]
-      .map((row) => row.join(","))
-      .join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv" });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `attendance-report-${reportType}-${format(
-      new Date(),
-      "yyyy-MM-dd"
-    )}.csv`;
-    a.click();
-    window.URL.revokeObjectURL(url);
+      filename: `attendance-report-${reportType}-${format(new Date(), "yyyy-MM-dd")}`,
+      title: `Attendance Report - ${reportType.toUpperCase()}`,
+    });
   };
 
   const exportToExcel = () => {
     if (!reportData) return;
 
-    const data = reportData.attendance.map((record) => ({
-      Date: record.date,
-      Student: record.student?.name || "Unknown",
-      "Student ID": record.student?.studentId || "Unknown",
-      Class: record.class?.name || "Unknown",
-      Status: record.status,
-    }));
-
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Attendance Report");
-    XLSX.writeFile(
-      wb,
-      `attendance-report-${reportType}-${format(new Date(), "yyyy-MM-dd")}.xlsx`
-    );
+    exportToExcelUtil({
+      columns: ["Date", "Student", "Student ID", "Class", "Status"],
+      rows: reportData.attendance.map((record) => [
+        record.date,
+        record.student?.name || "Unknown",
+        record.student?.studentId || "Unknown",
+        record.class?.name || "Unknown",
+        record.status,
+      ]),
+      filename: `attendance-report-${reportType}-${format(new Date(), "yyyy-MM-dd")}`,
+      title: `Attendance Report - ${reportType.toUpperCase()}`,
+    });
   };
 
   const exportToPDF = () => {
     if (!reportData) return;
 
-    const doc = new jsPDF();
-    doc.text(`Attendance Report - ${reportType.toUpperCase()}`, 20, 10);
-
-    const tableData = reportData.attendance.map((record) => [
-      record.date,
-      record.student?.name || "Unknown",
-      record.student?.studentId || "Unknown",
-      record.class?.name || "Unknown",
-      record.status,
-    ]);
-
-    autoTable(doc, {
-      head: [["Date", "Student", "Student ID", "Class", "Status"]],
-      body: tableData,
-      startY: 20,
+    exportToPDFUtil({
+      columns: ["Date", "Student", "Student ID", "Class", "Status"],
+      rows: reportData.attendance.map((record) => [
+        record.date,
+        record.student?.name || "Unknown",
+        record.student?.studentId || "Unknown",
+        record.class?.name || "Unknown",
+        record.status,
+      ]),
+      filename: `attendance-report-${reportType}-${format(new Date(), "yyyy-MM-dd")}`,
+      title: `Attendance Report - ${reportType.toUpperCase()}`,
     });
-
-    doc.save(
-      `attendance-report-${reportType}-${format(new Date(), "yyyy-MM-dd")}.pdf`
-    );
   };
 
   const clearFilters = () => {
@@ -1021,6 +998,7 @@ export default function ReportsClient({ students, classes }: Props) {
               <TabsTrigger value="trends">Trends</TabsTrigger>
               <TabsTrigger value="distribution">Distribution</TabsTrigger>
               <TabsTrigger value="data">Data Table</TabsTrigger>
+              <TabsTrigger value="financial">Financial</TabsTrigger>
             </TabsList>
 
             <TabsContent value="trends" className="space-y-4">
@@ -1328,6 +1306,9 @@ export default function ReportsClient({ students, classes }: Props) {
                   )}
                 </CardContent>
               </Card>
+            </TabsContent>
+            <TabsContent value="financial" className="space-y-4">
+              <FinancialReportTab />
             </TabsContent>
           </Tabs>
         </>
