@@ -1,8 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { UTApi } from "uploadthing/server";
+import { auth } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
   try {
+    // Self-service photo upload: any signed-in user may upload their own
+    // avatar, but anonymous uploads are rejected (pre-existing gap closed
+    // during expense-module hardening).
+    const session = await auth();
+
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const formData = await request.formData();
     const file = formData.get("file") as File;
 
