@@ -39,6 +39,8 @@ function PageTitle() {
         return "Users";
       case "/fees":
         return "Fee Management";
+      case "/expenses":
+        return "Expense Management";
       default:
         return "Dashboard";
     }

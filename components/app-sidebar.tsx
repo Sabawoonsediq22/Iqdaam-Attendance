@@ -11,6 +11,7 @@ import {
   Bell,
   UserCheck,
   DollarSign,
+  Wallet,
   X,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -67,6 +68,12 @@ const menuItems = [
     title: "Fees",
     url: "/fees",
     icon: DollarSign,
+    roles: ["admin"],
+  },
+  {
+    title: "Expenses",
+    url: "/expenses",
+    icon: Wallet,
     roles: ["admin"],
   },
   {

@@ -10,6 +10,7 @@ import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Users,
   TrendingUp,
+  TrendingDown,
   Calendar,
   UserX,
   Clock,
@@ -24,10 +25,14 @@ import {
   ArrowRight,
   Phone,
   BookOpen,
+  Scale,
+  Wallet,
 } from "lucide-react";
 import { AttendanceBadge } from "@/components/attendance-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { cn, getStudentAvatarSrc } from "@/lib/utils";
+import { cn, formatAFN, getStudentAvatarSrc } from "@/lib/utils";
+import { StatsCard } from "@/components/stats-card";
+import type { FinancialSummary } from "@/lib/finance";
 import {
   XAxis,
   YAxis,
@@ -90,6 +95,11 @@ export default function DashboardView() {
 
   const { data: allAttendance = [] } = useQuery<Attendance[]>({
     queryKey: ["/api/attendance"],
+  });
+
+  // Current-month financial overview (server-computed money math, spec §9).
+  const { data: finance } = useQuery<FinancialSummary>({
+    queryKey: ["/api/financial-summary"],
   });
 
   // Update current time every minute
@@ -408,6 +418,53 @@ export default function DashboardView() {
             </Button>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Finance Overview (this month, server-computed) — links to Expenses
+          and the Reports Financial tab for the full picture */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Link href="/reports" className="group">
+          <StatsCard
+            title="Income (This Month)"
+            value={finance ? formatAFN(finance.netCashReceived) : "—"}
+            icon={TrendingUp}
+            tone="success"
+            description="Cash received minus refunds"
+            className="group-hover:border-primary/40 transition-colors"
+          />
+        </Link>
+        <Link href="/expenses">
+          <StatsCard
+            title="Expenses (This Month)"
+            value={finance ? formatAFN(finance.totalExpenses) : "—"}
+            icon={TrendingDown}
+            tone="danger"
+            description="Everything paid out"
+            className="transition-colors hover:border-destructive/40"
+          />
+        </Link>
+        <Link href="/reports">
+          <StatsCard
+            title="Net Balance"
+            value={finance ? formatAFN(finance.netBalance) : "—"}
+            icon={Scale}
+            tone={
+              finance && finance.netBalance.startsWith("-")
+                ? "danger"
+                : "success"
+            }
+            description="Income minus expenses"
+          />
+        </Link>
+        <Link href="/reports">
+          <StatsCard
+            title="Outstanding Fees"
+            value={finance ? formatAFN(finance.outstandingFees) : "—"}
+            icon={Wallet}
+            tone="warning"
+            description="Student fees not yet received"
+          />
+        </Link>
       </div>
 
       {/* Charts and Activity Grid */}

@@ -24,7 +24,8 @@ type SkeletonShape =
   | "programs"
   | "teachers"
   | "reports"
-  | "settings";
+  | "settings"
+  | "expenses";
 
 type LoaderSize = "sm" | "md" | "lg";
 
@@ -172,6 +173,8 @@ function SkeletonPreview({
       return <ReportsSkeleton />;
     case "settings":
       return <SettingsSkeleton />;
+    case "expenses":
+      return <ExpensesSkeleton />;
     default:
       return <GenericSkeleton size={size} />;
   }
@@ -383,6 +386,53 @@ function FeesSkeleton() {
               {[0, 1, 2, 3, 4].map((j) => (
                 <SkeletonBlock key={j} className="h-3 w-20 rounded-full" />
               ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Expenses: toolbar (search + filters) above summary cards and table rows —
+   mirrors the real /expenses layout */
+function ExpensesSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-hidden>
+      {/* Toolbar: search + selects + manage categories button */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
+        <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
+        <div className="flex flex-wrap items-center gap-2">
+          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+          <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
+          <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
+        </div>
+      </div>
+
+      {/* Summary cards */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <SkeletonBlock key={i} className="h-24 rounded-xl" />
+        ))}
+      </div>
+
+      {/* Table rows: title + category + amount + date + status */}
+      <div className="rounded-xl border border-card-border bg-card">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between gap-3 border-b p-4 last:border-b-0"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <SkeletonBlock className="h-5 w-36 rounded-lg" />
+              <SkeletonBlock className="h-5 w-20 shrink-0 rounded-full" />
+            </div>
+            <div className="flex items-center gap-3">
+              <SkeletonBlock className="hidden h-5 w-24 rounded-lg sm:block" />
+              <SkeletonBlock className="hidden h-5 w-24 rounded-lg md:block" />
+              <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
+              <SkeletonBlock className="h-8 w-16 shrink-0 rounded-lg" />
             </div>
           </div>
         ))}
