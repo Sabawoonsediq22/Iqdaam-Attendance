@@ -42,6 +42,8 @@ export async function GET(request: NextRequest) {
         studentName: students.name,
         fatherName: students.fatherName,
         studentCode: students.studentId,
+        studentAvatar: students.avatar,
+        studentGender: students.gender,
         classId: fees.classId,
         className: classes.name,
         programName: programs.name,

@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -9,7 +10,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatAFN, formatReceiptDate } from "@/lib/utils";
+import {
+  formatAFN,
+  formatReceiptDate,
+  getInitials,
+  getStudentAvatarSrc,
+} from "@/lib/utils";
 import { Printer } from "lucide-react";
 
 export type ReceiptDetails = {
@@ -26,6 +32,8 @@ export type ReceiptDetails = {
   studentName: string;
   fatherName?: string | null;
   studentCode?: string | null;
+  studentAvatar?: string | null;
+  studentGender?: string | null;
   className: string;
   programName?: string | null;
   teacherName: string;
@@ -53,9 +61,31 @@ function ReceiptPaper({ receipt }: { receipt: ReceiptDetails }) {
         {/* <div className="text-[10px]">Kabul, Afghanistan</div> */}
       </div>
       <div className="my-2 border-t border-dashed border-black" />
-      <div className="text-center font-bold">FEE RECEIPT</div>
-      <div className="text-center text-[11px]">{receipt.receiptNumber}</div>
+      <div className="flex items-center gap-2">
+        {/* Student photo — square ID-style shot on the left of the heading,
+            mirroring the profile page avatar (upload or the gender-based
+            default), with the initials fallback if neither loads. */}
+        <Avatar className="h-12 w-12 rounded-md border border-black">
+          <AvatarImage
+            src={getStudentAvatarSrc(
+              receipt.studentAvatar ?? null,
+              receipt.studentGender
+            )}
+            alt={receipt.studentName}
+          />
+          <AvatarFallback className="bg-black/5 text-black font-bold">
+            {getInitials(receipt.studentName)}
+          </AvatarFallback>
+        </Avatar>
+        <div className="flex-1 text-center">
+          <div className="font-bold">FEE RECEIPT</div>
+          <div className="text-[11px]">{receipt.receiptNumber}</div>
+        </div>
+        {/* Invisible spacer matching the avatar so the heading stays centered */}
+        <div className="h-12 w-12 shrink-0" aria-hidden />
+      </div>
       <div className="my-2 border-t border-dashed border-black" />
+
       <div className="space-y-0.5">
         <div className="flex justify-between gap-2"><span>Date:</span><span>{formatReceiptDate(receipt.createdAt)}</span></div>
         {receipt.studentCode && <div>Student ID: {receipt.studentCode}</div>}
