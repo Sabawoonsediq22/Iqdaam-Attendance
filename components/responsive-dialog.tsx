@@ -78,12 +78,12 @@ export function ResponsiveDialog({
   return (
     <Drawer open={dialogOpen} onOpenChange={setDialogOpen}>
       {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
-      <DrawerContent className="max-h-[90vh]">
+      <DrawerContent className="mx-auto max-h-[95vh] w-full">
         <DrawerHeader className="border-b text-left">
           <DrawerTitle>{title}</DrawerTitle>
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
-        <div className="flex-1 overflow-y-auto">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-6">{children}</div>
         {footer && (
           <DrawerFooter className="border-t bg-muted/50">{footer}</DrawerFooter>
         )}

@@ -1062,7 +1062,7 @@ function ClassCard({
                     <MoreVertical />
                   </Button>
                 </DrawerTrigger>
-                <DrawerContent className="max-h-[90vh]">
+                <DrawerContent className="mx-auto max-h-[95vh] w-full">
                   <DrawerHeader>
                     <DrawerTitle>Actions</DrawerTitle>
                   </DrawerHeader>
