@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { generateReactHelpers } from "@uploadthing/react";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { ExpenseAttachmentUploader, type PendingAttachment } from "@/components/expenses/expense-attachment-uploader";
+import { ExpenseAttachmentUploader } from "@/components/expenses/expense-attachment-uploader";
 import { CategoryManagerDialog } from "@/components/expenses/category-manager-dialog";
 import { useExpenseCategories } from "@/hooks/use-expense-categories";
 import { useInvalidateExpenseData, type ExpenseWithDetails } from "@/hooks/use-expenses";
@@ -39,6 +40,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   online: "Online",
   other: "Other",
 };
+
+const { useUploadThing } = generateReactHelpers();
 
 interface ExpenseFormDialogProps {
   open: boolean;
@@ -62,16 +65,18 @@ export function ExpenseFormDialog({
   const isEdit = Boolean(expense);
   const invalidateExpenseData = useInvalidateExpenseData();
   const { data: activeCategories = [] } = useExpenseCategories(true);
-  const [pendingAttachments, setPendingAttachments] = useState<
-    PendingAttachment[]
-  >([]);
+  // Receipts are only STAGED as File objects here; the actual UploadThing
+  // upload + registration happens when the user clicks the record button,
+  // so an abandoned form never leaves orphaned uploads behind.
+  const [pickedFiles, setPickedFiles] = useState<File[]>([]);
   const [duplicate, setDuplicate] = useState<{
     id: string;
     title: string;
     amount: string;
   } | null>(null);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [registering, setRegistering] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const { startUpload, isUploading } = useUploadThing("expenseReceiptUploader");
 
   const form = useForm<InsertExpense>({
     resolver: zodResolver(insertExpenseSchema),
@@ -89,7 +94,7 @@ export function ExpenseFormDialog({
   useEffect(() => {
     if (!open) return;
     setDuplicate(null);
-    setPendingAttachments([]);
+    setPickedFiles([]);
     if (expense) {
       form.reset({
         title: expense.title,
@@ -113,30 +118,53 @@ export function ExpenseFormDialog({
     }
   }, [expense, form, open]);
 
-  /** Best-effort registration of uploaded files against the expense row. */
-  const registerAttachments = async (expenseId: string) => {
-    if (pendingAttachments.length === 0) return;
-    setRegistering(true);
+  /**
+   * Runs after the expense row is saved: uploads the staged receipt files
+   * to UploadThing, then registers each one against the expense row. Any
+   * failure only warns — the expense itself is already saved.
+   */
+  const uploadAndRegisterAttachments = async (expenseId: string) => {
+    if (pickedFiles.length === 0) return;
+    setAttaching(true);
     try {
-      for (const attachment of pendingAttachments) {
+      const results = await startUpload(pickedFiles);
+      if (!results) return;
+
+      let linked = 0;
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i];
+        if ("error" in result || !result.url) {
+          console.error("Receipt upload failed:", result);
+          continue;
+        }
         const res = await fetch(`/api/expenses/${expenseId}/attachments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(attachment),
+          body: JSON.stringify({
+            url: result.url,
+            name: result.name ?? pickedFiles[i]?.name ?? "attachment",
+            size: result.size ?? null,
+          }),
         });
         if (!res.ok) {
           const data = await res.json();
           throw new Error(
-            data.error || `Failed to attach ${attachment.name}`
+            data.error ||
+              `Failed to attach ${pickedFiles[i]?.name ?? "a receipt"}`
           );
         }
+        linked += 1;
+      }
+
+      if (linked > 0) {
+        setPickedFiles([]);
       }
     } catch (error) {
       toast.error(
-        `Expense saved, but an attachment could not be linked: ${humanizeError(error)}`
+        `Expense saved, but a receipt could not be linked: ${humanizeError(error)}`
       );
     } finally {
-      setRegistering(false);
+      setAttaching(false);
     }
   };
 
@@ -165,7 +193,7 @@ export function ExpenseFormDialog({
       throw new Error(result.error || "Failed to save expense");
     }
 
-    await registerAttachments(result.id);
+    await uploadAndRegisterAttachments(result.id);
     invalidateExpenseData();
     toast.success(isEdit ? "Expense updated" : "Expense recorded");
     form.reset();
@@ -182,6 +210,11 @@ export function ExpenseFormDialog({
 
   /** Validated submit path used by the primary form button. */
   const onSubmit = form.handleSubmit(doSubmit);
+
+  // Everything that must lock the form: field submission, the receipt
+  // upload, and the attachment registration round-trip.
+  const busy =
+    form.formState.isSubmitting || attaching || isUploading;
 
   // Keep an inactive-but-current category visible while editing.
   const categoryOptions =
@@ -390,16 +423,17 @@ export function ExpenseFormDialog({
             <div className="space-y-2">
               <FormLabel>Receipt / Document (optional)</FormLabel>
               <ExpenseAttachmentUploader
-                attachments={pendingAttachments}
-                onAdd={(attachment) =>
-                  setPendingAttachments((current) => [...current, attachment])
+                files={pickedFiles}
+                onAdd={(incoming) =>
+                  setPickedFiles((current) => [...current, ...incoming])
                 }
                 onRemove={(index) =>
-                  setPendingAttachments((current) =>
+                  setPickedFiles((current) =>
                     current.filter((_, i) => i !== index)
                   )
                 }
-                disabled={form.formState.isSubmitting || registering}
+                disabled={busy}
+                uploading={busy}
               />
             </div>
 
@@ -420,7 +454,7 @@ export function ExpenseFormDialog({
               <Button
                 type="button"
                 variant="outline"
-                disabled={form.formState.isSubmitting || registering}
+                disabled={busy}
                 onClick={() => onOpenChange(false)}
               >
                 Cancel
@@ -429,9 +463,9 @@ export function ExpenseFormDialog({
                 <Button
                   type="button"
                   onClick={() => doSubmit(form.getValues() as InsertExpense)}
-                  disabled={form.formState.isSubmitting || registering}
+                  disabled={busy}
                 >
-                  {form.formState.isSubmitting ? (
+                  {busy ? (
                     <Loader2 className="animate-spin" />
                   ) : (
                     <Wallet className="h-4 w-4" />
@@ -439,17 +473,16 @@ export function ExpenseFormDialog({
                   Record Anyway
                 </Button>
               ) : (
-                <Button
-                  type="submit"
-                  disabled={form.formState.isSubmitting || registering}
-                >
-                  {form.formState.isSubmitting || registering ? (
+                <Button type="submit" disabled={busy}>
+                  {busy ? (
                     <Loader2 className="animate-spin" />
                   ) : null}
-                  {form.formState.isSubmitting
-                    ? "Saving..."
-                    : registering
-                      ? "Linking attachments..."
+                  {attaching || isUploading
+                    ? pickedFiles.length > 0
+                      ? `Uploading ${pickedFiles.length} receipt${pickedFiles.length > 1 ? "s" : ""}...`
+                      : "Linking receipts..."
+                    : form.formState.isSubmitting
+                      ? "Saving..."
                       : isEdit
                         ? "Save Changes"
                         : "Record Expense"}
