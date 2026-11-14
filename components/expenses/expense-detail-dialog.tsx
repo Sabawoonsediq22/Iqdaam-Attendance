@@ -4,11 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader } from "@/components/loader";
 import { EmptyState } from "@/components/empty-state";
 import { DetailRow } from "@/components/detail-row";
 import type { ExpenseWithDetails } from "@/hooks/use-expenses";
-import { formatAFN } from "@/lib/utils";
+import { cn, formatAFN } from "@/lib/utils";
 import { formatIsoDate } from "@/lib/dates";
 import { humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
@@ -103,6 +102,53 @@ function describeAuditChange(audit: ExpenseAuditRow): string {
   );
 }
 
+/** One muted placeholder bar. */
+function Skeleton({ className }: { className: string }) {
+  return <div className={cn("animate-pulse rounded bg-muted", className)} />;
+}
+
+/**
+ * Skeleton mirroring this dialog's real layout — title + status badge row,
+ * the icon-tile info card (DetailRow-shaped), then the attachments and
+ * history sections — following the loader.tsx convention that a loading
+ * state is a preview of what appears. Kept local because only this dialog
+ * renders this exact shape.
+ */
+function ExpenseDetailSkeleton() {
+  return (
+    <div className="space-y-5 select-none" aria-hidden>
+      {/* Title + status badge */}
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-5 w-44" />
+        <Skeleton className="h-5 w-20 shrink-0 rounded-full" />
+      </div>
+
+      {/* Info card: icon tile + label + value, like the DetailRow rows */}
+      <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+        {[0, 1, 2, 3].map((row) => (
+          <div key={row} className="flex items-start gap-3">
+            <Skeleton className="h-8 w-8 shrink-0 rounded-md" />
+            <div className="min-w-0 flex-1 space-y-1.5 py-0.5">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-4 w-3/4" />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Attachments + History section headings and rows */}
+      {[2, 2].map((rows, section) => (
+        <div key={section} className="space-y-2">
+          <Skeleton className="h-4 w-24" />
+          {Array.from({ length: rows }).map((_, row) => (
+            <Skeleton key={row} className="h-9 w-full" />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Full expense record: every field, the attachments (viewable + detachable),
  * and the complete audit trail (who changed what, when). Cancelled expenses
@@ -186,7 +232,7 @@ export function ExpenseDetailDialog({
       }
     >
       {isLoading ? (
-        <Loader variant="skeleton" shape="profile" className="max-w-none" />
+        <ExpenseDetailSkeleton />
       ) : error ? (
         <EmptyState
           icon={FileText}
