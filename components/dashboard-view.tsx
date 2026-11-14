@@ -32,6 +32,7 @@ import { AttendanceBadge } from "@/components/attendance-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn, formatAFN, getStudentAvatarSrc } from "@/lib/utils";
 import { StatsCard } from "@/components/stats-card";
+import { ExpenseFormDialog } from "@/components/expenses/expense-form-dialog";
 import AddStudentModal from "@/components/AddStudentModal";
 import { AddClassFormContent } from "@/components/filters";
 import type { FinancialSummary } from "@/lib/finance";
@@ -72,6 +73,8 @@ export default function DashboardView() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
+  // Add-expense dialog, opened by the Quick Action tile (not a page nav).
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
 
   // Student rows open the profile page; recorded so its back button returns
   // here. The dashboard is statically prerendered, so it passes no query
@@ -296,27 +299,6 @@ export default function DashboardView() {
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 px-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
-          <Button
-            variant="outline"
-            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-            asChild
-          >
-            <Link href="/attendance" className="flex items-center gap-3">
-              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-success/10 flex items-center justify-center shrink-0">
-                <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
-              </div>
-              <div className="text-left min-w-0 flex-1">
-                <p className="font-semibold text-sm sm:text-base truncate">
-                  Take Attendance
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                  Mark students present or absent
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-            </Link>
-          </Button>
-
           <AddStudentModal
             onSuccess={() => {}}
             trigger={
@@ -360,6 +342,27 @@ export default function DashboardView() {
           </Button>
 
           <Button
+            variant="outline"
+            className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            asChild
+          >
+            <Link href="/attendance" className="flex items-center gap-3">
+              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-success/10 flex items-center justify-center shrink-0">
+                <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
+              </div>
+              <div className="text-left min-w-0 flex-1">
+                <p className="font-semibold text-sm sm:text-base truncate">
+                  Take Attendance
+                </p>
+                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                  Mark students present or absent
+                </p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
+            </Link>
+          </Button>
+
+          <Button
             asChild
             variant="outline"
             className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
@@ -381,24 +384,22 @@ export default function DashboardView() {
           </Button>
 
           <Button
-            asChild
             variant="outline"
             className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            onClick={() => setIsExpenseModalOpen(true)}
           >
-            <Link href="/expenses" className="flex items-center gap-3">
-              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-warning/10 flex items-center justify-center shrink-0">
-                <Wallet className="h-4 w-4 sm:h-5 sm:w-5 text-warning" />
-              </div>
-              <div className="text-left min-w-0 flex-1">
-                <p className="font-semibold text-sm sm:text-base truncate">
-                  Record Expense
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                  Track money the center pays out
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-            </Link>
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-warning/10 flex items-center justify-center shrink-0">
+              <Wallet className="h-4 w-4 sm:h-5 sm:w-5 text-warning" />
+            </div>
+            <div className="text-left min-w-0 flex-1">
+              <p className="font-semibold text-sm sm:text-base truncate">
+                Record Expense
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                Track money the center pays out
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
           </Button>
 
           <Button
@@ -799,6 +800,14 @@ export default function DashboardView() {
         open={isAddClassOpen}
         onOpenChange={setIsAddClassOpen}
         onSuccess={() => {}}
+      />
+
+      {/* Add-expense modal for the Record Expense quick action. It refreshes
+          the finance queries itself on success, so the overview cards above
+          update without extra wiring. */}
+      <ExpenseFormDialog
+        open={isExpenseModalOpen}
+        onOpenChange={setIsExpenseModalOpen}
       />
 
       <ResponsiveDialog
