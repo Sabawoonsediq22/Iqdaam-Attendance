@@ -109,6 +109,7 @@ import {
 import { format } from "date-fns";
 import { exportToCSV as exportToCSVUtil, exportToExcel as exportToExcelUtil, exportToPDF as exportToPDFUtil } from "@/lib/report-export";
 import { FinancialReportTab } from "@/components/reports/financial-report-tab";
+import { ExamReportTab } from "@/components/exams/exam-report-tab";
 import type { Student, Class } from "@/lib/schema";
 
 interface ReportStudent {
@@ -996,6 +997,7 @@ export default function ReportsClient({ students, classes }: Props) {
               <TabsTrigger value="distribution">Distribution</TabsTrigger>
               <TabsTrigger value="data">Data Table</TabsTrigger>
               <TabsTrigger value="financial">Financial</TabsTrigger>
+              <TabsTrigger value="examinations">Examinations</TabsTrigger>
             </TabsList>
 
             <TabsContent value="trends" className="space-y-4">
@@ -1306,6 +1308,9 @@ export default function ReportsClient({ students, classes }: Props) {
             </TabsContent>
             <TabsContent value="financial" className="space-y-4">
               <FinancialReportTab />
+            </TabsContent>
+            <TabsContent value="examinations" className="space-y-4">
+              <ExamReportTab />
             </TabsContent>
           </Tabs>
         </>

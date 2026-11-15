@@ -1,0 +1,83 @@
+import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { exams } from "@/lib/schema";
+import {
+  ExamServiceError,
+  publishExamResults,
+} from "@/lib/exams/service";
+import { createNotification, notificationTemplates } from "@/lib/notifications";
+
+/**
+ * POST /api/exams/[id]/results/publish
+ * The results publication transaction (plan §11.3, admin only): locks the
+ * exam row, enforces the readiness precondition server-side (409 with the
+ * exact missing participant/session pairs as details), computes every
+ * result, stamps the exam, and audits. Notifications go out best-effort
+ * after the commit (expenses-module pattern).
+ */
+export async function POST(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const { id } = await context.params;
+
+    try {
+      const published = await publishExamResults(id, session.user.id);
+
+      try {
+        const [exam] = await db
+          .select({ title: exams.title })
+          .from(exams)
+          .where(eq(exams.id, id));
+        if (exam && published.notifyUserIds.length > 0) {
+          await createNotification(
+            {
+              ...notificationTemplates.examResultsPublished(
+                exam.title,
+                session.user.name
+              ),
+              entityId: id,
+            },
+            published.notifyUserIds
+          );
+        }
+      } catch (error) {
+        console.error("Failed to create publication notification:", error);
+      }
+
+      return NextResponse.json({
+        published: published.published,
+        withheld: published.withheld,
+      });
+    } catch (error) {
+      if (error instanceof ExamServiceError) {
+        return NextResponse.json(
+          {
+            error: error.message,
+            missing:
+              error.status === 409 && Array.isArray(error.details)
+                ? error.details
+                : undefined,
+          },
+          { status: error.status }
+        );
+      }
+      throw error;
+    }
+  } catch (error) {
+    console.error("Publish exam results error:", error);
+    return NextResponse.json(
+      { error: "Failed to publish the results" },
+      { status: 500 }
+    );
+  }
+}

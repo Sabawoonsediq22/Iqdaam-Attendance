@@ -16,8 +16,9 @@ export interface NotificationData {
     | "student"
     | "attendance"
     | "fee"
-    | "expense";
-  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program" | "teacher" | "expense";
+    | "expense"
+    | "exam";
+  entityType?: "class" | "student" | "attendance" | "user" | "fee" | "program" | "teacher" | "expense" | "exam";
   entityId?: string;
   actorName?: string;
   action?: string;
@@ -437,5 +438,53 @@ export const notificationTemplates = {
     entityType: "expense" as const,
     actorName,
     action: "cancelled",
+  }),
+
+  // ── Examination management ───────────────────────────────────────────────
+  // entityType/entityId point at the exam so the future Expo student app can
+  // deep-link a push notification straight to an exam screen (plan §14.1).
+  examCreated: (examTitle: string, actorName: string) => ({
+    title: "Exam Created",
+    message: `**${actorName}** created the exam "${examTitle}".`,
+    type: "exam" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "created",
+  }),
+
+  examUpdated: (examTitle: string, actorName: string) => ({
+    title: "Exam Updated",
+    message: `**${actorName}** updated the exam "${examTitle}".`,
+    type: "info" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "updated",
+  }),
+
+  examCancelled: (examTitle: string, reason: string, actorName: string) => ({
+    title: "Exam Cancelled",
+    message: `**${actorName}** cancelled the exam "${examTitle}". Reason: ${reason}.`,
+    type: "warning" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "cancelled",
+  }),
+
+  examScheduled: (examTitle: string, sessionCount: number, actorName: string) => ({
+    title: "Exam Scheduled",
+    message: `**${actorName}** scheduled "${examTitle}" — ${sessionCount} session${sessionCount === 1 ? "" : "s"} placed on the timetable.`,
+    type: "info" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "scheduled",
+  }),
+
+  examResultsPublished: (examTitle: string, actorName: string) => ({
+    title: "Exam Results Published",
+    message: `Results for "${examTitle}" have been published by **${actorName}**.`,
+    type: "info" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "published",
   }),
 };

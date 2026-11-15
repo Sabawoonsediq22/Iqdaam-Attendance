@@ -1,0 +1,304 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarDays,
+  ClipboardList,
+  Pencil,
+  Timer,
+  Trash2,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
+import OfflineIndicator from "@/components/OfflineIndicator";
+import { Loader } from "@/components/loader";
+import { EmptyState } from "@/components/empty-state";
+import { DetailRow } from "@/components/detail-row";
+import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
+import { ExamFormDialog } from "@/components/exams/exam-form-dialog";
+import { ExamCancelDialog } from "@/components/exams/exam-cancel-dialog";
+import { ExamStatusBadge } from "@/components/exams/exam-status-badge";
+import { ExamSessionsTab } from "@/components/exams/exam-sessions-tab";
+import { ExamParticipantsTab } from "@/components/exams/exam-participants-tab";
+import { ExamSchedulingTab } from "@/components/exams/exam-scheduling-tab";
+import { ExamMarksTab } from "@/components/exams/exam-marks-tab";
+import { ExamResultsTab } from "@/components/exams/exam-results-tab";
+import { ExamAuditTab } from "@/components/exams/exam-audit-tab";
+import {
+  useExamDetail,
+  useInvalidateExamData,
+  type ExamDetail,
+} from "@/hooks/use-exams";
+import { formatIsoDate } from "@/lib/dates";
+import { humanizeError } from "@/lib/humanizeError";
+import { toast } from "sonner";
+import type { GradeBand } from "@/lib/schema";
+
+/**
+ * Exam detail shell (Phase 1): exam header information, status lifecycle
+ * actions (edit / cancel / delete-draft), and the session list. Session
+ * management, participants, marks, and scheduling arrive in later phases and
+ * will mount as tabs/sections on this page.
+ */
+export function ExamDetailClient() {
+  const params = useParams<{ id: string }>();
+  const examId = params.id;
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const { data: exam, isLoading, error } = useExamDetail(examId ?? null);
+  const invalidateExamData = useInvalidateExamData();
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/exams/${examId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const result = await res.json();
+        throw new Error(result.error || "Failed to delete exam");
+      }
+      toast.success("Exam deleted");
+      invalidateExamData();
+      window.location.href = "/exams";
+    } catch (error) {
+      toast.error(humanizeError(error));
+      setDeleting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="p-4 lg:p-6" data-testid="exam-detail-loading">
+        <Loader variant="skeleton" shape="profile" className="max-w-none" />
+      </div>
+    );
+  }
+
+  if (error || !exam) {
+    return (
+      <div data-testid="exam-detail-error">
+        <Button variant="ghost" size="sm" asChild className="mb-4">
+          <Link href="/exams">
+            <ArrowLeft className="h-4 w-4" />
+            Back to Examinations
+          </Link>
+        </Button>
+        <EmptyState
+          icon={AlertTriangle}
+          title="Exam not found"
+          description={
+            error ? humanizeError(error) : "This exam may have been deleted."
+          }
+        />
+      </div>
+    );
+  }
+
+  const gradeBands = (exam.gradeBands as GradeBand[] | null) ?? [];
+  const canDelete = exam.status === "draft" && exam.sessionCount === 0;
+  const canCancel =
+    exam.status !== "cancelled" && exam.status !== "completed" && !exam.resultsPublishedAt;
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="exam-detail-page">
+      <OfflineIndicator />
+
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-2">
+          <Button variant="ghost" size="sm" asChild className="-ml-2">
+            <Link href="/exams">
+              <ArrowLeft className="h-4 w-4" />
+              Back to Examinations
+            </Link>
+          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold tracking-tight">
+              {exam.title}
+            </h2>
+            <ExamStatusBadge status={exam.status} />
+            <Badge variant="outline">{exam.examType}</Badge>
+            {exam.program && <Badge variant="secondary">{exam.program}</Badge>}
+            {exam.term && <Badge variant="secondary">{exam.term}</Badge>}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setFormOpen(true)}
+            disabled={exam.status === "cancelled"}
+            data-testid="button-edit-exam"
+          >
+            <Pencil className="h-4 w-4" />
+            Edit
+          </Button>
+          {canCancel && (
+            <Button variant="outline" onClick={() => setCancelOpen(true)}>
+              <XCircle className="h-4 w-4" />
+              Cancel Exam
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              variant="destructive"
+              onClick={() => setDeleteOpen(true)}
+              data-testid="button-delete-exam"
+            >
+              <Trash2 className="h-4 w-4" />
+              Delete
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {exam.cancelReason && (
+        <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          <div>
+            <p className="font-medium">Cancelled</p>
+            <p className="text-muted-foreground">{exam.cancelReason}</p>
+          </div>
+        </div>
+      )}
+
+      {/* Exam information */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Exam Information</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          <DetailRow
+            icon={CalendarDays}
+            label="Examination Window"
+          >
+            {`${formatIsoDate(exam.startDate)} → ${formatIsoDate(exam.endDate)}`}
+          </DetailRow>
+          <DetailRow
+            icon={ClipboardList}
+            label="Marks"
+          >
+            {`Pass ${exam.passingMarks} / ${exam.totalMarks} per paper`}
+          </DetailRow>
+          <DetailRow
+            icon={UserCheck}
+            label="Participants"
+          >
+            {exam.includedCount > 0
+              ? `${exam.includedCount} student${exam.includedCount === 1 ? "" : "s"}`
+              : "No roster yet"}
+          </DetailRow>
+          <DetailRow
+            icon={Timer}
+            label="Sessions"
+          >
+            {`${exam.sessionCount} session${exam.sessionCount === 1 ? "" : "s"}`}
+          </DetailRow>
+          {exam.resultsPublishedAt && (
+            <DetailRow
+              icon={UserCheck}
+              label="Results Published"
+            >
+              {`Yes · ${formatIsoDate(exam.resultsPublishedAt.split("T")[0])}`}
+            </DetailRow>
+          )}
+          <DetailRow
+            icon={UserCheck}
+            label="Created By"
+          >
+            {`${exam.createdByName} · ${formatIsoDate(exam.createdAt.split("T")[0])}`}
+          </DetailRow>
+        </CardContent>
+      </Card>
+
+      {exam.description && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Description</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+              {exam.description}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {gradeBands.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Grade Bands</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            {gradeBands.map((band, index) => (
+              <Badge key={index} variant="secondary">
+                {band.label} ≥ {band.minPercent}%
+              </Badge>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Sessions, participants, scheduling, marks, and results tabs */}
+      <Tabs defaultValue="sessions">
+        <TabsList>
+          <TabsTrigger value="sessions">Sessions</TabsTrigger>
+          <TabsTrigger value="participants">Participants</TabsTrigger>
+          <TabsTrigger value="scheduling">Scheduling</TabsTrigger>
+          <TabsTrigger value="marks">Marks</TabsTrigger>
+          <TabsTrigger value="results">Results</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
+        <TabsContent value="sessions" className="mt-4">
+          <ExamSessionsTab exam={exam} />
+        </TabsContent>
+        <TabsContent value="participants" className="mt-4">
+          <ExamParticipantsTab exam={exam} />
+        </TabsContent>
+        <TabsContent value="scheduling" className="mt-4">
+          <ExamSchedulingTab exam={exam} />
+        </TabsContent>
+        <TabsContent value="marks" className="mt-4">
+          <ExamMarksTab exam={exam} />
+        </TabsContent>
+        <TabsContent value="results" className="mt-4">
+          <ExamResultsTab exam={exam} />
+        </TabsContent>
+        <TabsContent value="history" className="mt-4">
+          <ExamAuditTab exam={exam} />
+        </TabsContent>
+      </Tabs>
+
+      {/* Dialogs */}
+      <ExamFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        exam={exam as ExamDetail}
+      />
+      <ExamCancelDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        examId={examId}
+        examTitle={exam.title}
+      />
+      <DeleteConfirmationModal
+        isOpen={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+        title="Delete Exam"
+        description={`"${exam.title}" is a draft and will be removed permanently.`}
+        isDeleting={deleting}
+      />
+    </div>
+  );
+}

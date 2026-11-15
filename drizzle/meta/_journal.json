@@ -176,6 +176,13 @@
       "when": 1794556000000,
       "tag": "0024_add_expense_management",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1794642400000,
+      "tag": "0025_add_exam_management",
+      "breakpoints": true
     }
   ]
 }

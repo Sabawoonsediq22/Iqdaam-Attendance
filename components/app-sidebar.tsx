@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Users,
   CheckSquare,
+  ClipboardCheck,
   FileText,
   BookOpen,
   LibraryBig,
@@ -62,6 +63,12 @@ const menuItems = [
     title: "Students",
     url: "/students",
     icon: Users,
+    roles: ["admin"],
+  },
+  {
+    title: "Examinations",
+    url: "/exams",
+    icon: ClipboardCheck,
     roles: ["admin"],
   },
   {

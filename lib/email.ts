@@ -18,7 +18,8 @@ export interface NotificationEmailData {
     | "student"
     | "attendance"
     | "fee"
-    | "expense";
+    | "expense"
+    | "exam";
 }
 
 export async function sendPasswordResetEmail({
@@ -179,6 +180,8 @@ export async function sendNotificationEmail({
           return { color: "#84cc16", icon: "📊" };
         case "fee":
           return { color: "#f97316", icon: "💰" };
+        case "exam":
+          return { color: "#6366f1", icon: "📝" };
         default:
           return { color: "#6b7280", icon: "📢" };
       }

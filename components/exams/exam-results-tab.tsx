@@ -1,0 +1,519 @@
+"use client";
+
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  ResponsiveDialog,
+} from "@/components/responsive-dialog";
+import {
+  Award,
+  CheckCircle2,
+  Loader2,
+  PenLine,
+  ShieldBan,
+  Upload,
+} from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import {
+  useCorrectResult,
+  useExamResults,
+  type ExamDetail,
+  type ExamResultRow,
+} from "@/hooks/use-exams";
+import { humanizeError } from "@/lib/humanizeError";
+import { formatIsoDate } from "@/lib/dates";
+import { toast } from "sonner";
+
+type MarkStatus = "present" | "absent" | "exempt";
+
+/** One prefilled correction row (the student's current saved marks). */
+interface CorrectionDraft {
+  sessionId: string;
+  sessionTitle: string;
+  maxMarks: number;
+  marks: string;
+  status: MarkStatus;
+}
+
+/** The student being corrected — mounting the dialog requires it. */
+interface CorrectionTarget {
+  student: ExamResultRow;
+  drafts: CorrectionDraft[];
+}
+
+const STATUS_OPTIONS: { value: MarkStatus; label: string }[] = [
+  { value: "present", label: "Present" },
+  { value: "absent", label: "Absent" },
+  { value: "exempt", label: "Exempt" },
+];
+
+/**
+ * Plan §11.2: a withheld result (every session absent/exempt) is rendered
+ * as "Withheld", never as a failing score.
+ */
+function isWithheld(result: ExamResultRow): boolean {
+  return (
+    result.totalSessions > 0 &&
+    !result.passed &&
+    result.grade === null &&
+    result.obtained === "0.00" &&
+    result.percent === "0.00"
+  );
+}
+
+/**
+ * The Results tab (plan §11.3): the publication transaction trigger with
+ * missing-marks reporting, then the published list with per-student
+ * authorized corrections.
+ */
+export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
+  const { data: results = [], isLoading } = useExamResults(exam.id);
+  const correctResult = useCorrectResult(exam.id);
+
+  const [publishing, setPublishing] = useState(false);
+  const [missingCount, setMissingCount] = useState<number | null>(null);
+  const [correctionTarget, setCorrectionTarget] = useState<CorrectionTarget | null>(
+    null
+  );
+
+  const published = exam.resultsPublishedAt !== null;
+  const sessions = exam.sessions.filter(
+    (session) => session.status !== "cancelled"
+  );
+  const canPublish =
+    !published &&
+    (exam.status === "ongoing" || exam.status === "completed") &&
+    sessions.length > 0;
+
+  const handlePublish = async () => {
+    setPublishing(true);
+    setMissingCount(null);
+    try {
+      const res = await fetch(`/api/exams/${exam.id}/results/publish`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (Array.isArray(data.missing) && data.missing.length > 0) {
+          setMissingCount(data.missing.length);
+        }
+        throw new Error(data.error || "Failed to publish the results");
+      }
+      toast.success(
+        `Results published for ${data.published} student${
+          data.published === 1 ? "" : "s"
+        }${data.withheld > 0 ? ` — ${data.withheld} withheld` : ""}`
+      );
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  /**
+   * Opens the correction dialog with the student's current marks prefilled:
+   * fetches every session's grid and extracts the student's row — plain
+   * async in the click handler, so no setState-in-effect is needed.
+   */
+  const openCorrection = async (student: ExamResultRow) => {
+    toast.loading("Loading current marks…", { id: "correction-load" });
+    try {
+      const grids = await Promise.all(
+        sessions.map(async (session) => {
+          const res = await fetch(
+            `/api/exams/${exam.id}/sessions/${session.id}/marks`
+          );
+          if (!res.ok) throw new Error("Failed to load the marks grid");
+          return (await res.json()) as {
+            session: { id: string; title: string; effectiveMaxMarks: number };
+            rows: {
+              studentId: string;
+              marks: string | null;
+              status: MarkStatus;
+            }[];
+          };
+        })
+      );
+
+      const drafts: CorrectionDraft[] = grids.map((grid) => {
+        const row = grid.rows.find((item) => item.studentId === student.studentId);
+        return {
+          sessionId: grid.session.id,
+          sessionTitle: grid.session.title,
+          maxMarks: grid.session.effectiveMaxMarks,
+          marks: row?.marks ?? "",
+          status: row?.status ?? "present",
+        };
+      });
+
+      toast.dismiss("correction-load");
+      setCorrectionTarget({ student, drafts });
+    } catch (error) {
+      toast.dismiss("correction-load");
+      toast.error(humanizeError(error));
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+        <div className="space-y-1">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Award className="h-4 w-4" />
+            Results
+          </CardTitle>
+          <CardDescription>
+            {published
+              ? `Published ${formatIsoDate(exam.resultsPublishedAt!)} — corrections below are audited with a reason.`
+              : "Publishing computes every student's total, percent, and grade and stamps the exam as completed."}
+          </CardDescription>
+        </div>
+        {!published && (
+          <Button onClick={handlePublish} disabled={!canPublish || publishing}>
+            {publishing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Upload className="h-4 w-4" />
+            )}
+            Publish Results
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {!published && !canPublish && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+            <ShieldBan className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <p>
+              {exam.status === "draft" || exam.status === "scheduled"
+                ? "Move the exam to Ongoing (or Completed) before publishing results."
+                : exam.status === "cancelled"
+                  ? "A cancelled exam can never publish results."
+                  : "Add at least one session (paper) before publishing."}
+            </p>
+          </div>
+        )}
+
+        {missingCount !== null && (
+          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm">
+            <ShieldBan className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <p>
+              Publication blocked: {missingCount} participant/session{" "}
+              {missingCount === 1 ? "entry is" : "entries are"} still missing
+              marks. Complete every marks grid (Marks tab) first.
+            </p>
+          </div>
+        )}
+
+        {isLoading ? (
+          <div className="flex items-center justify-center py-10">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : results.length === 0 ? (
+          <EmptyState
+            icon={Award}
+            title={published ? "No results stored" : "Results not published yet"}
+            description={
+              published
+                ? "Publication ran but stored no rows — this should not happen; re-publish after checking the roster."
+                : "Enter marks for every paper (Marks tab), then publish. Each participant gets a total, percent, grade, and pass/fail."
+            }
+          />
+        ) : (
+          <div className="overflow-x-auto rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Student</TableHead>
+                  <TableHead>Obtained</TableHead>
+                  <TableHead>Percent</TableHead>
+                  <TableHead>Grade</TableHead>
+                  <TableHead>Result</TableHead>
+                  <TableHead className="hidden lg:table-cell">Missed</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {results.map((result) => {
+                  const withheld = isWithheld(result);
+                  return (
+                    <TableRow key={result.studentId}>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span className="font-medium">{result.studentName}</span>
+                          {result.studentCode && (
+                            <span className="text-xs text-muted-foreground">
+                              {result.studentCode}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {withheld ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          `${result.obtained} / ${result.totalSessions} papers`
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {withheld ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          `${result.percent}%`
+                        )}
+                      </TableCell>
+                      <TableCell>{result.grade ?? "—"}</TableCell>
+                      <TableCell>
+                        {withheld ? (
+                          <Badge variant="secondary">Withheld</Badge>
+                        ) : result.passed ? (
+                          <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Passed
+                          </Badge>
+                        ) : (
+                          <Badge variant="destructive">Failed</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden lg:table-cell">
+                        {result.absentSessions}/{result.totalSessions}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void openCorrection(result)}
+                        >
+                          <PenLine className="h-4 w-4" />
+                          Correct
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+
+      {/* Mounted only while a correction target exists — draft state resets
+          naturally on close (no setState-in-effect). */}
+      {correctionTarget && (
+        <CorrectionDialog
+          target={correctionTarget}
+          pending={correctResult.isPending}
+          onClose={() => setCorrectionTarget(null)}
+          onSubmit={async (reason, entries) => {
+            try {
+              await correctResult.mutateAsync({
+                studentId: correctionTarget.student.studentId,
+                reason,
+                entries,
+              });
+              toast.success(
+                `Corrected result for ${correctionTarget.student.studentName}`
+              );
+              setCorrectionTarget(null);
+            } catch (error) {
+              toast.error(humanizeError(error));
+            }
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The authorized-correction dialog (plan §11.1): a required reason plus the
+ * student's corrected rows — every session is submitted so the recomputed
+ * result always reflects the full picture.
+ */
+function CorrectionDialog({
+  target,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  target: CorrectionTarget;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (
+    reason: string,
+    entries: {
+      sessionId: string;
+      studentId: string;
+      marks: number | null;
+      status: MarkStatus;
+      comment?: string | null;
+    }[]
+  ) => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [drafts, setDrafts] = useState<CorrectionDraft[]>(target.drafts);
+
+  const student = target.student;
+  const update = (sessionId: string, patch: Partial<CorrectionDraft>) => {
+    setDrafts((current) =>
+      current.map((row) =>
+        row.sessionId === sessionId ? { ...row, ...patch } : row
+      )
+    );
+  };
+
+  const valid =
+    reason.trim().length >= 3 &&
+    drafts.every((row) => {
+      if (row.status !== "present") return true;
+      if (row.marks.trim() === "") return true;
+      const value = Number(row.marks);
+      return (
+        Number.isFinite(value) &&
+        value >= 0 &&
+        value <= row.maxMarks &&
+        !/\.\d{3,}/.test(row.marks.trim())
+      );
+    });
+
+  const handleSubmit = () => {
+    void onSubmit(
+      reason.trim(),
+      drafts.map((row) => ({
+        sessionId: row.sessionId,
+        studentId: student.studentId,
+        marks:
+          row.status === "present" && row.marks.trim() !== ""
+            ? Number(row.marks)
+            : null,
+        status: row.status,
+        comment: null,
+      }))
+    );
+  };
+
+  return (
+    <ResponsiveDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={`Correct result — ${student.studentName}`}
+      description={`Current: ${student.obtained} (${student.percent}%)${student.grade ? ` · grade ${student.grade}` : ""}. Changes are audited with the reason you enter.`}
+      contentClassName="sm:max-w-2xl"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button onClick={handleSubmit} disabled={pending || !valid}>
+            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Save Correction
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="correction-reason">
+            Reason <span className="text-destructive">*</span>
+          </Label>
+          <Textarea
+            id="correction-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="e.g. Paper 2 was re-marked after an addition error"
+            rows={2}
+          />
+        </div>
+        <div className="overflow-hidden rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Session</TableHead>
+                <TableHead className="w-28">Marks</TableHead>
+                <TableHead className="w-32">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {drafts.map((row) => (
+                <TableRow key={row.sessionId}>
+                  <TableCell>
+                    <span className="font-medium">{row.sessionTitle}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      /{row.maxMarks}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      type="number"
+                      step="0.25"
+                      min={0}
+                      max={row.maxMarks}
+                      value={row.marks}
+                      disabled={row.status !== "present"}
+                      onChange={(event) =>
+                        update(row.sessionId, { marks: event.target.value })
+                      }
+                      aria-label={`Corrected marks for ${row.sessionTitle}`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      value={row.status}
+                      onValueChange={(value) =>
+                        update(row.sessionId, {
+                          status: value as MarkStatus,
+                          marks: value === "present" ? row.marks : "",
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label={`Status for ${row.sessionTitle}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    </ResponsiveDialog>
+  );
+}

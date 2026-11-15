@@ -1,0 +1,382 @@
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import {
+  examAudits,
+  examMarks,
+  examParticipants,
+  examRooms,
+  examSessions,
+  exams,
+  normalizeExamSessionBody,
+  teachers,
+  updateExamSessionSchema,
+} from "@/lib/schema";
+import { and, count, eq, getTableColumns } from "drizzle-orm";
+import { isUniqueViolation } from "@/lib/pg-errors";
+import {
+  ExamServiceError,
+  validateSessionPlacement,
+} from "@/lib/exams/service";
+import {
+  examAuditDiff,
+  examSessionAuditSnapshot,
+} from "@/lib/exams/audit";
+import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
+
+/**
+ * PATCH /api/exams/[id]/sessions/[sessionId]
+ * Two admin-only modes, dispatched on the body shape:
+ *
+ * 1. Cancellation: `{ status: "cancelled", note? }` — a session with entered
+ *    marks cannot be deleted, so cancellation is the history-preserving path.
+ * 2. Field update: title, sequence, schedule, room, invigilator, marks
+ *    ceiling, notes — re-validated against the hard constraints (excluding
+ *    itself). `maxMarks` locks permanently once results are published.
+ */
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string; sessionId: string }> }
+) {
+  try {
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const { params } = context;
+    const { id, sessionId } = await params;
+
+    const [exam] = await db
+      .select({
+        id: exams.id,
+        startDate: exams.startDate,
+        endDate: exams.endDate,
+        status: exams.status,
+        resultsPublishedAt: exams.resultsPublishedAt,
+      })
+      .from(exams)
+      .where(eq(exams.id, id));
+
+    if (!exam) {
+      return NextResponse.json({ error: "Exam not found" }, { status: 404 });
+    }
+
+    const existingRows = await db
+      .select()
+      .from(examSessions)
+      .where(
+        and(eq(examSessions.id, sessionId), eq(examSessions.examId, id))
+      )
+      .limit(1);
+
+    if (existingRows.length === 0) {
+      return NextResponse.json(
+        { error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
+    const existing = existingRows[0];
+
+    const body = await request.json();
+
+    // ── Mode 1: cancellation ────────────────────────────────────────────────
+    if (body && typeof body === "object" && body.status === "cancelled") {
+      if (existing.status === "cancelled") {
+        return NextResponse.json(
+          { error: "This session is already cancelled" },
+          { status: 409 }
+        );
+      }
+
+      const note =
+        typeof body.note === "string" && body.note.trim().length > 0
+          ? body.note.trim().slice(0, 300)
+          : "Session cancelled";
+
+      const before = examSessionAuditSnapshot(existing);
+      const cancelled = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(examSessions)
+          .set({ status: "cancelled", updatedAt: new Date() })
+          .where(eq(examSessions.id, sessionId))
+          .returning();
+
+        const diff = examAuditDiff(before, examSessionAuditSnapshot(row));
+
+        await tx.insert(examAudits).values({
+          examId: id,
+          sessionId,
+          action: "updated",
+          changedBy: session.user.id,
+          before: diff.before,
+          after: diff.after,
+          note,
+        });
+
+        return row;
+      });
+
+      return NextResponse.json(cancelled);
+    }
+
+    // ── Mode 2: field update ────────────────────────────────────────────────
+    if (exam.status === "cancelled") {
+      return NextResponse.json(
+        { error: "A session of a cancelled exam cannot be edited" },
+        { status: 409 }
+      );
+    }
+
+    const result = updateExamSessionSchema.safeParse(
+      normalizeExamSessionBody(body)
+    );
+
+    if (!result.success) {
+      return NextResponse.json(
+        { error: result.error.issues[0]?.message ?? "Invalid session data" },
+        { status: 400 }
+      );
+    }
+
+    const data = result.data;
+
+    if (Object.keys(data).length === 0) {
+      return NextResponse.json(
+        { error: "No changes were provided" },
+        { status: 400 }
+      );
+    }
+
+    // Once results are published the marks ceiling is locked — changing it
+    // would silently invalidate the published aggregates.
+    if (exam.resultsPublishedAt && data.maxMarks !== undefined) {
+      return NextResponse.json(
+        {
+          error:
+            "Results are published for this exam — the session's max marks can no longer change. Use the results correction flow instead.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // Effective values (partial body merged onto the existing row).
+    const effective = {
+      title: data.title ?? existing.title,
+      date: data.date !== undefined ? data.date || null : existing.date,
+      startTime:
+        data.startTime !== undefined
+          ? data.startTime
+            ? formatTime(parseTime(data.startTime)!)
+            : null
+          : existing.startTime,
+      endTime:
+        data.endTime !== undefined
+          ? data.endTime
+            ? formatTime(parseTime(data.endTime)!)
+            : null
+          : existing.endTime,
+      durationMinutes: data.durationMinutes ?? existing.durationMinutes,
+      roomId:
+        data.roomId !== undefined ? data.roomId || null : existing.roomId,
+      invigilatorId:
+        data.invigilatorId !== undefined
+          ? data.invigilatorId || null
+          : existing.invigilatorId,
+    };
+
+    // endTime = startTime + duration when both are present.
+    if (effective.startTime && effective.endTime) {
+      const startMin = timeToMinutes(parseTime(effective.startTime)!);
+      const endMin = timeToMinutes(parseTime(effective.endTime)!);
+      if (endMin - startMin !== effective.durationMinutes) {
+        return NextResponse.json(
+          { error: "End time must equal start time plus the duration" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const [rosterSize] = await db
+      .select({ total: count(examParticipants.id) })
+      .from(examParticipants)
+      .where(
+        and(
+          eq(examParticipants.examId, id),
+          eq(examParticipants.status, "included")
+        )
+      );
+
+    try {
+      await validateSessionPlacement({
+        examId: id,
+        sessionId,
+        examStartDate: exam.startDate,
+        examEndDate: exam.endDate,
+        includedCount: rosterSize?.total ?? 0,
+        candidate: {
+          title: effective.title,
+          date: effective.date,
+          startTime: effective.startTime,
+          endTime: effective.endTime,
+          roomId: effective.roomId,
+          invigilatorId: effective.invigilatorId,
+        },
+      });
+    } catch (error) {
+      if (error instanceof ExamServiceError) {
+        return NextResponse.json(
+          { error: error.message },
+          { status: error.status }
+        );
+      }
+      throw error;
+    }
+
+    const before = examSessionAuditSnapshot(existing);
+
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(examSessions)
+        .set({
+          ...(data.title !== undefined ? { title: data.title } : {}),
+          ...(data.sequence !== undefined ? { sequence: data.sequence } : {}),
+          ...(data.date !== undefined ? { date: data.date || null } : {}),
+          ...(data.startTime !== undefined
+            ? { startTime: effective.startTime }
+            : {}),
+          ...(data.endTime !== undefined
+            ? { endTime: effective.endTime }
+            : {}),
+          ...(data.durationMinutes !== undefined
+            ? { durationMinutes: data.durationMinutes }
+            : {}),
+          ...(data.roomId !== undefined ? { roomId: data.roomId || null } : {}),
+          ...(data.invigilatorId !== undefined
+            ? { invigilatorId: data.invigilatorId || null }
+            : {}),
+          ...(data.maxMarks !== undefined
+            ? { maxMarks: data.maxMarks ?? null }
+            : {}),
+          ...(data.notes !== undefined ? { notes: data.notes || null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(examSessions.id, sessionId))
+        .returning();
+
+      const diff = examAuditDiff(before, examSessionAuditSnapshot(row));
+
+      await tx.insert(examAudits).values({
+        examId: id,
+        sessionId,
+        action: "updated",
+        changedBy: session.user.id,
+        before: diff.before,
+        after: diff.after,
+        note: null,
+      });
+
+      return row;
+    });
+
+    const [joined] = await db
+      .select({
+        ...getTableColumns(examSessions),
+        room: examRooms.name,
+        invigilator: teachers.name,
+      })
+      .from(examSessions)
+      .leftJoin(examRooms, eq(examSessions.roomId, examRooms.id))
+      .leftJoin(teachers, eq(examSessions.invigilatorId, teachers.id))
+      .where(eq(examSessions.id, sessionId));
+
+    return NextResponse.json(joined ?? updated);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return NextResponse.json(
+        { error: "A session with this title already exists in this exam" },
+        { status: 409 }
+      );
+    }
+    console.error("Update exam session error:", error);
+    return NextResponse.json(
+      { error: "Failed to update exam session" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/exams/[id]/sessions/[sessionId]
+ * Removes a session (admin only) — but only while no marks reference it.
+ * A session with marks is cancelled instead, so the marks history survives.
+ */
+export async function DELETE(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string; sessionId: string }> }
+) {
+  try {
+    const session = await auth();
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const { params } = context;
+    const { id, sessionId } = await params;
+
+    const existing = await db
+      .select({ id: examSessions.id, title: examSessions.title })
+      .from(examSessions)
+      .where(
+        and(eq(examSessions.id, sessionId), eq(examSessions.examId, id))
+      )
+      .limit(1);
+
+    if (existing.length === 0) {
+      return NextResponse.json(
+        { error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
+    const marksCount = await db
+      .select({ total: count(examMarks.id) })
+      .from(examMarks)
+      .where(eq(examMarks.sessionId, sessionId));
+
+    if ((marksCount[0]?.total ?? 0) > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "This session has entered marks and cannot be deleted. Cancel it instead so the marks history is preserved.",
+        },
+        { status: 409 }
+      );
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.delete(examSessions).where(eq(examSessions.id, sessionId));
+
+      await tx.insert(examAudits).values({
+        examId: id,
+        sessionId,
+        action: "updated",
+        changedBy: session.user.id,
+        before: null,
+        after: null,
+        note: `Session "${existing[0].title}" deleted`,
+      });
+    });
+
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    console.error("Delete exam session error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete exam session" },
+      { status: 500 }
+    );
+  }
+}

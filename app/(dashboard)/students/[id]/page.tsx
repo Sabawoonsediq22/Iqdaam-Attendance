@@ -41,6 +41,7 @@ import EnrollStudentModal from "@/components/EnrollStudentModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
 import ReceiptHistory from "@/components/ReceiptHistory";
 import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview";
+import { StudentExamHistory } from "@/components/exams/student-exam-history";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import {
   backLabelFor,
@@ -1070,7 +1071,7 @@ export default function StudentProfilePage() {
                     value={cls.id}
                     className="rounded-lg border bg-card border-b-0 px-4"
                   >
-                    <AccordionTrigger className="gap-3 py-3.5 hover:no-underline">
+                    <AccordionTrigger className="gap-3 py-3.5 hover:no-underline cursor-pointer">
                       {/* flex-1 so the summary + chevron group to the right */}
                       <span className="flex min-w-0 flex-1 items-center gap-2">
                         <span className="truncate text-sm font-semibold sm:text-base">
@@ -1180,6 +1181,9 @@ export default function StudentProfilePage() {
       </Card>
 
       <ReceiptHistory studentId={id} />
+
+      {/* Exam participation + published results (plan §10.3) */}
+      <StudentExamHistory studentId={id} />
 
       {/* Actions */}
       <EditStudentModal

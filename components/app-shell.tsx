@@ -16,6 +16,9 @@ function PageTitle() {
   const pathname = usePathname();
 
   const getPageTitle = () => {
+    // The exams section (list + detail + generator) shares one title.
+    if (pathname.startsWith("/exams")) return "Examinations";
+
     switch (pathname) {
       case "/dashboard":
         return "Dashboard";
