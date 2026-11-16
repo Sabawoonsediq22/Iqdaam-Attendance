@@ -122,7 +122,7 @@ export function useInvalidateExamData() {
   };
 }
 
-/* ── Smart scheduling (plan §5.1) ──────────────────────────────────────── */
+/* â”€â”€ Smart scheduling (plan Â§5.1) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /** One engine issue, rendered verbatim in the UI. */
 export interface ScheduleIssue {
@@ -139,7 +139,7 @@ export interface ScheduleWarning {
   message: string;
 }
 
-/** One proposal placement (session → slot/room/invigilator). */
+/** One proposal placement (session â†’ slot/room/invigilator). */
 export interface ScheduleProposalPlacement {
   sessionId: string;
   sessionTitle: string;
@@ -155,7 +155,7 @@ export interface ScheduleProposalPlacement {
   locked: boolean;
 }
 
-/** The generate endpoint's response — a proposal, never auto-published. */
+/** The generate endpoint's response â€” a proposal, never auto-published. */
 export interface ScheduleProposal {
   placements: ScheduleProposalPlacement[];
   unscheduled: {
@@ -177,7 +177,7 @@ export interface ScheduleProposal {
   };
 }
 
-/** The wizard's generator inputs (plan §5.2). */
+/** The wizard's generator inputs (plan Â§5.2). */
 export interface GenerateScheduleInput {
   roomIds?: string[];
   invigilatorIds?: string[];
@@ -254,7 +254,7 @@ export function useApplySchedule(examId: string) {
   });
 }
 
-/* ── Marks & results (plan §11) ────────────────────────────────────────── */
+/* â”€â”€ Marks & results (plan Â§11) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /** One marks-grid row (wire-safe). */
 export interface MarksGridRow {
@@ -430,34 +430,3 @@ export function useCorrectResult(examId: string) {
   });
 }
 
-/* ── Audit history (plan §11.1 / Phase 6) ──────────────────────────────── */
-
-/** One exam audit entry (wire-safe). */
-export interface ExamAuditRow {
-  id: string;
-  action: string;
-  changedByName: string;
-  changedAt: string;
-  sessionId: string | null;
-  sessionTitle: string | null;
-  note: string | null;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
-}
-
-/** The exam's append-only audit trail, newest first. */
-export function useExamAudits(examId: string) {
-  return useQuery<ExamAuditRow[]>({
-    queryKey: ["/api/exams", examId, "audits"],
-    queryFn: async () => {
-      const res = await fetch(`/api/exams/${examId}/audits`, {
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        const result = await res.json();
-        throw new Error(result.error || "Failed to fetch the audit history");
-      }
-      return res.json();
-    },
-  });
-}

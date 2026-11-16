@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
-  examAudits,
   examParticipants,
   examSessions,
   examTypes,
@@ -27,7 +26,6 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import { examAuditDiff, examAuditSnapshot } from "@/lib/exams/audit";
 
 const creator = alias(users, "exam_creator");
 
@@ -254,18 +252,6 @@ export async function POST(request: NextRequest) {
 
     const created = await db.transaction(async (tx) => {
       const [row] = await tx.insert(exams).values(values).returning();
-
-      const diff = examAuditDiff(null, examAuditSnapshot(row));
-
-      await tx.insert(examAudits).values({
-        examId: row.id,
-        action: "created",
-        changedBy: session.user.id,
-        before: diff.before,
-        after: diff.after,
-        note: null,
-      });
-
       return row;
     });
 

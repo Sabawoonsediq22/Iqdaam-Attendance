@@ -45,8 +45,7 @@ export async function POST(
       const applied = await applyExamSchedule(
         id,
         result.data.placements,
-        { confirmReplace: Boolean(result.data.confirmReplace) },
-        session.user.id
+        { confirmReplace: Boolean(result.data.confirmReplace) }
       );
 
       // Best-effort notifications after the commit (expenses pattern).

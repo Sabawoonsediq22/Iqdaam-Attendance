@@ -628,8 +628,7 @@ export const examRooms = pgTable(
 );
 
 // Relationships: One-to-many with examSessions/examParticipants/examResults
-// (CASCADE — sessions and rosters belong to the exam); one-to-many with
-// examAudits (RESTRICT — audit history must survive); many-to-one with
+// (CASCADE — sessions and rosters belong to the exam); many-to-one with
 // examTypes (RESTRICT), programs (SET NULL — scoping only, like classes),
 // and users (createdBy/resultsPublishedBy, always set server-side).
 // gradeBands is an optional array of { label, minPercent } sorted by
@@ -752,10 +751,9 @@ export const examSessions = pgTable(
 );
 
 // Relationships: Many-to-one with exams and students (both CASCADE — a
-// roster belongs to its exam). Materialized from student_classes by the
-// participant-sync endpoint; individual exclusions/exemptions mutate status
-// only, so re-syncs never resurrect them. unique(examId, studentId) makes
-// multi-class students dedupe naturally.
+// roster belongs to its exam). Built up manually through the Participants
+// tab's Add Student flow; exclusions/exemptions mutate status and keep the
+// row. unique(examId, studentId) makes multi-class students dedupe naturally.
 export const examParticipants = pgTable(
   "exam_participants",
   {
@@ -770,8 +768,8 @@ export const examParticipants = pgTable(
       .references(() => students.id, { onDelete: "cascade" }),
     // included | excluded | exempt
     status: varchar("status").notNull().default("included"),
-    // auto (derived from enrollment) | manual (individually added).
-    // Excluded auto rows keep source='auto' — re-sync adds missing rows only.
+    // auto (legacy rows derived from enrollment) | manual (individually
+    // added). New rows are always manual; legacy auto rows stay readable.
     source: varchar("source").notNull().default("auto"),
     // Required for exclusions/exemptions at the API level.
     note: text("note"),
@@ -829,8 +827,8 @@ export const examMarks = pgTable(
 
 // Relationships: Many-to-one with exams and students (both CASCADE), users
 // (publishedBy). Immutable publication snapshot written by the results-
-// publication transaction only; corrections update marks + this row and
-// leave the original values in exam_audits. These are also the rows the
+// publication transaction only; corrections update marks + this row.
+// These are also the rows the
 // future Expo student app reads (plan §14.1).
 export const examResults = pgTable(
   "exam_results",
@@ -868,43 +866,6 @@ export const examResults = pgTable(
     ),
     examIdIdx: index("exam_results_exam_id_idx").on(table.examId),
     studentIdIdx: index("exam_results_student_id_idx").on(table.studentId),
-  })
-);
-
-// Relationships: Many-to-one with exams (RESTRICT — never lose audit
-// history) and users (changedBy). Append-only; rows are written in the same
-// transaction as the mutation they describe (expense_audits pattern).
-// sessionId is denormalized for filtering but deliberately carries no FK —
-// it must survive even if the referenced session row is later deleted.
-export const examAudits = pgTable(
-  "exam_audits",
-  {
-    id: varchar("id")
-      .primaryKey()
-      .default(sql`gen_random_uuid()`),
-    examId: varchar("exam_id")
-      .notNull()
-      .references(() => exams.id, { onDelete: "restrict" }),
-    sessionId: varchar("session_id"),
-    // 'created' | 'updated' | 'cancelled' | 'scheduled' | 'rescheduled' |
-    // 'published_timetable' | 'regenerated' | 'marks_entered' |
-    // 'results_published' | 'result_corrected'
-    action: varchar("action").notNull(),
-    changedBy: varchar("changed_by")
-      .notNull()
-      .references(() => users.id),
-    changedAt: timestamp("changed_at")
-      .notNull()
-      .default(sql`now()`),
-    // Field-level snapshots built by buildAuditDiff() (lib/finance.ts).
-    before: jsonb("before"),
-    after: jsonb("after"),
-    // Required for cancellations and post-publication corrections.
-    note: text("note"),
-  },
-  (table) => ({
-    examIdIdx: index("exam_audits_exam_id_idx").on(table.examId),
-    changedAtIdx: index("exam_audits_changed_at_idx").on(table.changedAt),
   })
 );
 
@@ -1545,20 +1506,6 @@ export type ExamParticipantStatus = (typeof EXAM_PARTICIPANT_STATUSES)[number];
 export const EXAM_MARK_STATUSES = ["present", "absent", "exempt"] as const;
 export type ExamMarkStatus = (typeof EXAM_MARK_STATUSES)[number];
 
-export const EXAM_AUDIT_ACTIONS = [
-  "created",
-  "updated",
-  "cancelled",
-  "scheduled",
-  "rescheduled",
-  "published_timetable",
-  "regenerated",
-  "marks_entered",
-  "results_published",
-  "result_corrected",
-] as const;
-export type ExamAuditAction = (typeof EXAM_AUDIT_ACTIONS)[number];
-
 /** One optional grade band, e.g. { label: "A", minPercent: 90 }. */
 export const gradeBandSchema = z.object({
   label: z
@@ -1916,19 +1863,6 @@ export const examParticipantUpdateSchema = z.object({
     .nullable(),
 });
 
-/**
- * POST /api/exams/[id]/participants/sync body. The derivation set defaults to
- * all classes of the exam's program (or the whole center when the exam has no
- * program); an explicit classIds list narrows it. The roster itself lives in
- * exam_participants — classIds is only the derivation input (plan §10.1).
- */
-export const syncExamParticipantsSchema = z.object({
-  classIds: z
-    .array(z.string().uuid("Invalid class ID"))
-    .max(200, "At most 200 classes can be selected")
-    .optional(),
-});
-
 /** POST /api/exams/[id]/participants body — a manually added participant. */
 export const addExamParticipantSchema = z.object({
   studentId: z.string().min(1, "Student is required").uuid("Invalid student ID"),
@@ -2162,9 +2096,6 @@ export type ExamResultWithStudent = ExamResult & {
   fatherName: string;
   studentCode: string | null;
 };
-
-export type ExamAudit = typeof examAudits.$inferSelect;
-export type ExamAuditWithUser = ExamAudit & { changedByName: string };
 
 /**
  * One row of a student's exam history (GET /api/students/[id]/exams): the

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
-  examAudits,
   examMarks,
   examParticipants,
   examRooms,
@@ -18,10 +17,6 @@ import {
   ExamServiceError,
   validateSessionPlacement,
 } from "@/lib/exams/service";
-import {
-  examAuditDiff,
-  examSessionAuditSnapshot,
-} from "@/lib/exams/audit";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -91,30 +86,12 @@ export async function PATCH(
         );
       }
 
-      const note =
-        typeof body.note === "string" && body.note.trim().length > 0
-          ? body.note.trim().slice(0, 300)
-          : "Session cancelled";
-
-      const before = examSessionAuditSnapshot(existing);
       const cancelled = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(examSessions)
           .set({ status: "cancelled", updatedAt: new Date() })
           .where(eq(examSessions.id, sessionId))
           .returning();
-
-        const diff = examAuditDiff(before, examSessionAuditSnapshot(row));
-
-        await tx.insert(examAudits).values({
-          examId: id,
-          sessionId,
-          action: "updated",
-          changedBy: session.user.id,
-          before: diff.before,
-          after: diff.after,
-          note,
-        });
 
         return row;
       });
@@ -235,8 +212,6 @@ export async function PATCH(
       throw error;
     }
 
-    const before = examSessionAuditSnapshot(existing);
-
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(examSessions)
@@ -265,18 +240,6 @@ export async function PATCH(
         })
         .where(eq(examSessions.id, sessionId))
         .returning();
-
-      const diff = examAuditDiff(before, examSessionAuditSnapshot(row));
-
-      await tx.insert(examAudits).values({
-        examId: id,
-        sessionId,
-        action: "updated",
-        changedBy: session.user.id,
-        before: diff.before,
-        after: diff.after,
-        note: null,
-      });
 
       return row;
     });
@@ -357,19 +320,7 @@ export async function DELETE(
       );
     }
 
-    await db.transaction(async (tx) => {
-      await tx.delete(examSessions).where(eq(examSessions.id, sessionId));
-
-      await tx.insert(examAudits).values({
-        examId: id,
-        sessionId,
-        action: "updated",
-        changedBy: session.user.id,
-        before: null,
-        after: null,
-        note: `Session "${existing[0].title}" deleted`,
-      });
-    });
+    await db.delete(examSessions).where(eq(examSessions.id, sessionId));
 
     return new Response(null, { status: 204 });
   } catch (error) {

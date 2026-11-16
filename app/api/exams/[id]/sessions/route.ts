@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
-  examAudits,
   examParticipants,
   examRooms,
   examSessions,
@@ -17,10 +16,6 @@ import {
   ExamServiceError,
   validateSessionPlacement,
 } from "@/lib/exams/service";
-import {
-  examAuditDiff,
-  examSessionAuditSnapshot,
-} from "@/lib/exams/audit";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -201,18 +196,6 @@ export async function POST(
           notes: data.notes || null,
         })
         .returning();
-
-      const diff = examAuditDiff(null, examSessionAuditSnapshot(row));
-
-      await tx.insert(examAudits).values({
-        examId: id,
-        sessionId: row.id,
-        action: "updated",
-        changedBy: session.user.id,
-        before: diff.before,
-        after: diff.after,
-        note: "Session added",
-      });
 
       return row;
     });

@@ -178,7 +178,7 @@ function ExamTypesManager() {
       </div>
 
       {isLoading ? (
-        <Loader variant="skeleton" shape="generic" className="max-w-none" />
+        <Loader variant="skeleton" shape="exam-setup" className="max-w-none" />
       ) : types.length === 0 ? (
         <EmptyState
           icon={BookOpenCheck}
@@ -419,7 +419,7 @@ function ExamRoomsManager() {
       </div>
 
       {isLoading ? (
-        <Loader variant="skeleton" shape="generic" className="max-w-none" />
+        <Loader variant="skeleton" shape="exam-setup" className="max-w-none" />
       ) : rooms.length === 0 ? (
         <EmptyState
           icon={DoorOpen}

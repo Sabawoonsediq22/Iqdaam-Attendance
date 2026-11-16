@@ -3,7 +3,6 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   cancelExamSchema,
-  examAudits,
   examMarks,
   examParticipants,
   examRooms,
@@ -27,10 +26,6 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import {
-  examAuditDiff,
-  examAuditSnapshot,
-} from "@/lib/exams/audit";
 
 const creator = alias(users, "exam_creator");
 
@@ -161,7 +156,6 @@ export async function PATCH(
         );
       }
 
-      const before = examAuditSnapshot(existing);
       const cancelled = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(exams)
@@ -172,17 +166,6 @@ export async function PATCH(
           })
           .where(eq(exams.id, id))
           .returning();
-
-        const diff = examAuditDiff(before, examAuditSnapshot(row));
-
-        await tx.insert(examAudits).values({
-          examId: id,
-          action: "cancelled",
-          changedBy: session.user.id,
-          before: diff.before,
-          after: diff.after,
-          note: parsed.data.reason,
-        });
 
         return row;
       });
@@ -350,10 +333,6 @@ export async function PATCH(
       }
     }
 
-    // Merged audit snapshot: the diff uses the actual returned row, so only
-    // the changed fields are persisted.
-    const before = examAuditSnapshot(existing);
-
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(exams)
@@ -382,17 +361,6 @@ export async function PATCH(
         })
         .where(eq(exams.id, id))
         .returning();
-
-      const diff = examAuditDiff(before, examAuditSnapshot(row));
-
-      await tx.insert(examAudits).values({
-        examId: id,
-        action: "updated",
-        changedBy: session.user.id,
-        before: diff.before,
-        after: diff.after,
-        note: null,
-      });
 
       return row;
     });
@@ -477,15 +445,15 @@ export async function DELETE(
 
     if ((marksCount[0]?.total ?? 0) > 0) {
       return NextResponse.json(
-        { error: "This exam has entered marks and cannot be deleted." },
+        {
+          error:
+            "This exam has entered marks and cannot be deleted. Cancel the exam instead so the entered marks are preserved.",
+        },
         { status: 409 }
       );
     }
 
-    await db.transaction(async (tx) => {
-      await tx.delete(examAudits).where(eq(examAudits.examId, id));
-      await tx.delete(exams).where(eq(exams.id, id));
-    });
+    await db.delete(exams).where(eq(exams.id, id));
 
     return new Response(null, { status: 204 });
   } catch (error) {

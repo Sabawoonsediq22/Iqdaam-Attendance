@@ -1,8 +1,7 @@
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   classes,
-  examAudits,
   examMarks,
   examParticipants,
   examResults,
@@ -38,11 +37,6 @@ import type {
   SchedulingResult,
   SchedulingSession,
 } from "@/lib/exams/types";
-import {
-  examAuditDiff,
-  examAuditSnapshot,
-  examSessionAuditSnapshot,
-} from "@/lib/exams/audit";
 
 /**
  * Error carrying an HTTP status — thrown by exam service functions and
@@ -60,182 +54,6 @@ export class ExamServiceError extends Error {
     this.status = status;
     this.details = details;
   }
-}
-
-/** Result of a roster sync, reported to the UI as a toast. */
-export interface SyncParticipantsResult {
-  /** Net-new roster rows created by this sync. */
-  added: number;
-  /** Eligible students that were already on the roster (untouched). */
-  alreadyPresent: number;
-  /** Total distinct students in the derivation set. */
-  eligible: number;
-  /** The derivation set actually used — persisted into schedulingPrefs. */
-  classIds: string[];
-}
-
-/**
- * Derives the exam roster from enrollment (plan §10.1).
- *
- * Derivation set: an explicit `classIds` list (validated: every class must
- * exist, and belong to the exam's program when the exam is scoped to one),
- * or — when omitted — every class of the exam's program, or every class in
- * the center when the exam has no program scope.
- *
- * Only net-new enrollments are inserted (`source='auto'`,
- * `status='included'`, `.onConflictDoNothing`). Existing rows are NEVER
- * reverted: an admin's manual `excluded`/`exempt` survives every re-sync.
- * The resolved derivation set is recorded in `exams.schedulingPrefs.classIds`
- * so the scheduling generator (Phase 3) reproduces the same intent.
- */
-export async function syncExamParticipants(
-  examId: string,
-  classIds: string[] | null
-): Promise<SyncParticipantsResult> {
-  return db.transaction(async (tx) => {
-    const [exam] = await tx
-      .select({
-        id: exams.id,
-        programId: exams.programId,
-        status: exams.status,
-        schedulingPrefs: exams.schedulingPrefs,
-      })
-      .from(exams)
-      .where(eq(exams.id, examId));
-
-    if (!exam) {
-      throw new ExamServiceError("Exam not found", 404);
-    }
-
-    if (exam.status === "cancelled" || exam.status === "completed") {
-      throw new ExamServiceError(
-        exam.status === "cancelled"
-          ? "A cancelled exam cannot have its roster synced"
-          : "A completed exam's roster can no longer change",
-        409
-      );
-    }
-
-    // ── Resolve the derivation set ────────────────────────────────────────
-    let derivationClassIds: string[];
-
-    if (classIds && classIds.length > 0) {
-      const uniqueIds = Array.from(new Set(classIds));
-
-      const found = await tx
-        .select({ id: classes.id, programId: classes.programId })
-        .from(classes)
-        .where(inArray(classes.id, uniqueIds));
-
-      if (found.length !== uniqueIds.length) {
-        throw new ExamServiceError("One or more selected classes no longer exist", 400);
-      }
-
-      if (exam.programId) {
-        const foreign = found.filter((cls) => cls.programId !== exam.programId);
-        if (foreign.length > 0) {
-          throw new ExamServiceError(
-            "Every selected class must belong to the exam's program",
-            400
-          );
-        }
-      }
-
-      derivationClassIds = uniqueIds;
-    } else if (exam.programId) {
-      const programClasses = await tx
-        .select({ id: classes.id })
-        .from(classes)
-        .where(eq(classes.programId, exam.programId));
-
-      derivationClassIds = programClasses.map((cls) => cls.id);
-    } else {
-      const allClasses = await tx.select({ id: classes.id }).from(classes);
-      derivationClassIds = allClasses.map((cls) => cls.id);
-    }
-
-    if (derivationClassIds.length === 0) {
-      throw new ExamServiceError(
-        exam.programId
-          ? "This exam's program has no classes yet — enroll students first."
-          : "There are no classes in the center yet — create a class and enroll students first.",
-        409
-      );
-    }
-
-    // ── Eligible students: distinct enrollment across the derivation set ──
-    const enrollments = await tx
-      .selectDistinct({ studentId: studentClasses.studentId })
-      .from(studentClasses)
-      .where(inArray(studentClasses.classId, derivationClassIds));
-
-    const eligibleIds = enrollments.map((row) => row.studentId);
-
-    if (eligibleIds.length === 0) {
-      // Still record the derivation set — an empty roster is a legitimate
-      // state the admin needs to see, not an error to hide.
-      await tx
-        .update(exams)
-        .set({
-          schedulingPrefs: {
-            ...(isRecord(exam.schedulingPrefs) ? exam.schedulingPrefs : {}),
-            classIds: derivationClassIds,
-          },
-          updatedAt: new Date(),
-        })
-        .where(eq(exams.id, examId));
-
-      return { added: 0, alreadyPresent: 0, eligible: 0, classIds: derivationClassIds };
-    }
-
-    const existing = await tx
-      .select({ studentId: examParticipants.studentId })
-      .from(examParticipants)
-      .where(eq(examParticipants.examId, examId));
-
-    const existingIds = new Set(existing.map((row) => row.studentId));
-
-    const missingIds = eligibleIds.filter((id) => !existingIds.has(id));
-
-    let added = 0;
-    // Insert in chunks so a very large derivation set stays within
-    // parameter limits; idempotent via the (examId, studentId) unique key.
-    for (let i = 0; i < missingIds.length; i += 500) {
-      const chunk = missingIds.slice(i, i + 500);
-      const inserted = await tx
-        .insert(examParticipants)
-        .values(
-          chunk.map((studentId) => ({
-            examId,
-            studentId,
-            status: "included",
-            source: "auto",
-            note: null,
-          }))
-        )
-        .onConflictDoNothing()
-        .returning({ id: examParticipants.id });
-      added += inserted.length;
-    }
-
-    await tx
-      .update(exams)
-      .set({
-        schedulingPrefs: {
-          ...(isRecord(exam.schedulingPrefs) ? exam.schedulingPrefs : {}),
-          classIds: derivationClassIds,
-        },
-        updatedAt: new Date(),
-      })
-      .where(eq(exams.id, examId));
-
-    return {
-      added,
-      alreadyPresent: eligibleIds.length - missingIds.length,
-      eligible: eligibleIds.length,
-      classIds: derivationClassIds,
-    };
-  });
 }
 
 /**
@@ -301,11 +119,6 @@ export async function getStudentExamHistory(
           }
         : null,
   }));
-}
-
-/** Type guard for the free-form schedulingPrefs jsonb column. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -1056,15 +869,14 @@ export async function generateExamSchedule(
  * Persists a generated proposal (plan §5.1 step 7 / §8.3): one transaction
  * that locks the exam row, rebuilds the scheduling snapshot from fresh
  * state, re-validates the entire proposal with the shared validator, and
- * only then writes sessions + audits + exam status. On any conflict the
+ * only then writes sessions + exam status. On any conflict the
  * transaction throws a 409 ExamServiceError carrying the full issue list —
  * nothing is saved.
  */
 export async function applyExamSchedule(
   examId: string,
   placements: SchedulingPlacement[],
-  options: { confirmReplace: boolean },
-  adminUserId: string
+  options: { confirmReplace: boolean }
 ): Promise<ApplyScheduleResult> {
   if (placements.length === 0) {
     throw new ExamServiceError("The proposal is empty — generate a timetable first", 400);
@@ -1133,33 +945,12 @@ export async function applyExamSchedule(
       );
       if (!row) continue;
 
-      const before = examSessionAuditSnapshot(row);
-      const next = {
-        ...row,
-        date: placement.date,
-        startTime: formatTime(minutesToTime(placement.startMin)),
-        endTime: formatTime(minutesToTime(placement.endMin)),
-        roomId: placement.roomId,
-        invigilatorId: placement.invigilatorId,
-        status: "scheduled",
-        updatedAt: new Date(),
-      };
-      const after = examSessionAuditSnapshot(next);
-
-      const changed =
-        before.date !== after.date ||
-        before.startTime !== after.startTime ||
-        before.endTime !== after.endTime ||
-        before.roomId !== after.roomId ||
-        before.invigilatorId !== after.invigilatorId ||
-        before.status !== after.status;
-
       await tx
         .update(examSessions)
         .set({
           date: placement.date,
-          startTime: after.startTime,
-          endTime: after.endTime,
+          startTime: formatTime(minutesToTime(placement.startMin)),
+          endTime: formatTime(minutesToTime(placement.endMin)),
           roomId: placement.roomId,
           invigilatorId: placement.invigilatorId,
           status: "scheduled",
@@ -1167,18 +958,6 @@ export async function applyExamSchedule(
         })
         .where(eq(examSessions.id, placement.sessionId));
 
-      if (changed) {
-        const diff = examAuditDiff(before, after);
-        await tx.insert(examAudits).values({
-          examId,
-          sessionId: placement.sessionId,
-          action: replacedExisting ? "rescheduled" : "scheduled",
-          changedBy: adminUserId,
-          before: diff.before,
-          after: diff.after,
-          note: null,
-        });
-      }
       applied += 1;
     }
 
@@ -1188,17 +967,6 @@ export async function applyExamSchedule(
     for (const row of snapshot.sessionRows) {
       if (proposedIds.has(row.id) || lockedIds.has(row.id)) continue;
       if (row.status !== "scheduled") continue;
-
-      const before = examSessionAuditSnapshot(row);
-      const after = {
-        ...before,
-        date: null,
-        startTime: null,
-        endTime: null,
-        roomId: null,
-        invigilatorId: null,
-        status: "unscheduled",
-      };
 
       await tx
         .update(examSessions)
@@ -1213,16 +981,6 @@ export async function applyExamSchedule(
         })
         .where(eq(examSessions.id, row.id));
 
-      const diff = examAuditDiff(before, after);
-      await tx.insert(examAudits).values({
-        examId,
-        sessionId: row.id,
-        action: replacedExisting ? "rescheduled" : "scheduled",
-        changedBy: adminUserId,
-        before: diff.before,
-        after: diff.after,
-        note: "Removed from the applied timetable",
-      });
       reset += 1;
     }
 
@@ -1231,22 +989,6 @@ export async function applyExamSchedule(
       .set({ status: "scheduled", updatedAt: new Date() })
       .where(eq(exams.id, examId))
       .returning();
-
-    const examDiff = examAuditDiff(
-      examAuditSnapshot(examBefore),
-      examAuditSnapshot(examAfter)
-    );
-
-    await tx.insert(examAudits).values({
-      examId,
-      action: replacedExisting ? "rescheduled" : "scheduled",
-      changedBy: adminUserId,
-      before: examDiff.before,
-      after: examDiff.after,
-      note: replacedExisting
-        ? "Timetable regenerated and re-applied"
-        : `Timetable applied: ${applied} session${applied === 1 ? "" : "s"} scheduled`,
-    });
 
     // Notification recipients: all admins + staff accounts of the
     // participating classes' teachers (best-effort send happens in the
@@ -1508,8 +1250,8 @@ function marksToString(marks: number | null): string | null {
 /**
  * PUT /api/exams/[id]/sessions/[sid]/marks — bulk upsert inside one
  * transaction (plan §11.1): validates the session and roster, upserts on
- * unique(sessionId, studentId), forces marks NULL for absent/exempt, and
- * writes one exam-level 'marks_entered' audit per save. Rejected after
+ * unique(sessionId, studentId), and forces marks NULL for absent/exempt.
+ * Rejected after
  * results publication (409) — corrections have their own authorized path.
  */
 export async function saveExamMarks(
@@ -1582,16 +1324,6 @@ export async function saveExamMarks(
           },
         });
     }
-
-    await tx.insert(examAudits).values({
-      examId,
-      sessionId,
-      action: "marks_entered",
-      changedBy: adminUserId,
-      before: null,
-      after: null,
-      note: `${entries.length} entr${entries.length === 1 ? "y" : "ies"} saved for "${session.title}"`,
-    });
 
     return { saved: entries.length };
   });
@@ -1715,8 +1447,8 @@ async function examNotifyUserIds(
  * transaction (plan §11.3): locks the exam row, verifies the readiness
  * precondition (every included participant × every non-cancelled session
  * covered), computes every result via the pure engine, upserts
- * exam_results, stamps the exam (resultsPublishedAt/By + status completed),
- * and audits. Missing marks → 409 carrying the exact pairs as details.
+ * exam_results, stamps the exam (resultsPublishedAt/By + status completed).
+ * Missing marks → 409 carrying the exact pairs as details.
  */
 export async function publishExamResults(
   examId: string,
@@ -1791,7 +1523,7 @@ export async function publishExamResults(
       if (computed.withheld) withheld += 1;
     }
 
-    const [examAfter] = await tx
+    await tx
       .update(exams)
       .set({
         resultsPublishedAt: new Date(),
@@ -1799,24 +1531,7 @@ export async function publishExamResults(
         status: "completed",
         updatedAt: new Date(),
       })
-      .where(eq(exams.id, examId))
-      .returning();
-
-    const diff = examAuditDiff(
-      examAuditSnapshot(examBefore),
-      examAuditSnapshot(examAfter)
-    );
-
-    await tx.insert(examAudits).values({
-      examId,
-      action: "results_published",
-      changedBy: adminUserId,
-      before: diff.before,
-      after: diff.after,
-      note: `${includedStudentIds.length} result${
-        includedStudentIds.length === 1 ? "" : "s"
-      } published`,
-    });
+      .where(eq(exams.id, examId));
 
     const notifyUserIds = await examNotifyUserIds(tx, examId);
 
@@ -1901,56 +1616,6 @@ export async function validateSessionMove(
   return { valid: issues.length === 0, issues };
 }
 
-/** GET /api/exams/[id]/audits row (wire-safe). */
-export interface ExamAuditRow {
-  id: string;
-  action: string;
-  changedByName: string;
-  changedAt: string;
-  sessionId: string | null;
-  sessionTitle: string | null;
-  note: string | null;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
-}
-
-/**
- * GET /api/exams/[id]/audits — the exam's append-only audit trail (plan
- * §11.1/§16), newest first, with actor names and the changed-field
- * snapshots the UI renders as before → after chips. Session titles are
- * resolved where the referenced session still exists.
- */
-export async function getExamAudits(
-  examId: string,
-  limit = 200
-): Promise<ExamAuditRow[]> {
-  const rows = await db
-    .select({
-      id: examAudits.id,
-      action: examAudits.action,
-      changedByName: users.name,
-      changedAt: examAudits.changedAt,
-      sessionId: examAudits.sessionId,
-      sessionTitle: examSessions.title,
-      note: examAudits.note,
-      before: examAudits.before,
-      after: examAudits.after,
-    })
-    .from(examAudits)
-    .innerJoin(users, eq(examAudits.changedBy, users.id))
-    .leftJoin(examSessions, eq(examAudits.sessionId, examSessions.id))
-    .where(eq(examAudits.examId, examId))
-    .orderBy(desc(examAudits.changedAt))
-    .limit(limit);
-
-  return rows.map((row) => ({
-    ...row,
-    changedAt: row.changedAt.toISOString(),
-    before: (row.before as Record<string, unknown> | null) ?? null,
-    after: (row.after as Record<string, unknown> | null) ?? null,
-  }));
-}
-
 /* ── Reports (plan §15.1) ──────────────────────────────────────────────── */
 
 export const EXAM_REPORT_KINDS = [
@@ -1990,7 +1655,7 @@ const isWithheldResult = (row: {
 /**
  * GET /api/exams/[id]/reports/[kind] — assembles one of the nine exam
  * reports (plan §15.1) as a plain table the client exports via the shared
- * lib/report-export.ts helpers. Pure read; no writes, no audit.
+ * lib/report-export.ts helpers. Pure read; no writes.
  */
 export async function getExamReport(
   examId: string,
@@ -2362,9 +2027,8 @@ async function studentNamesById(
  * POST /api/exams/[id]/results/[studentId]/correct — authorized
  * post-publication correction (plan §11.1): requires a published result, a
  * reason, and entries whose sessions belong to this exam; updates
- * exam_marks, recomputes that student's exam_results row in the same
- * transaction, and writes a 'result_corrected' audit carrying the
- * before/after scores + reason.
+ * exam_marks and recomputes that student's exam_results row in the same
+ * transaction.
  */
 export async function correctExamResult(
   examId: string,
@@ -2416,18 +2080,6 @@ export async function correctExamResult(
       }
     }
 
-    // Before/after score snapshots for the audit trail (plan §11.1: the
-    // originally published values stay reconstructable from exam_audits).
-    const [resultBefore] = await tx
-      .select({
-        obtained: examResults.obtained,
-        percent: examResults.percent,
-        grade: examResults.grade,
-        passed: examResults.passed,
-      })
-      .from(examResults)
-      .where(and(eq(examResults.examId, examId), eq(examResults.studentId, studentId)));
-
     const now = new Date();
     for (const entry of input.entries) {
       const normalized = {
@@ -2459,20 +2111,6 @@ export async function correctExamResult(
       studentId,
       adminUserId
     );
-
-    await tx.insert(examAudits).values({
-      examId,
-      action: "result_corrected",
-      changedBy: adminUserId,
-      before: resultBefore ?? null,
-      after: {
-        obtained: computed.obtained,
-        percent: computed.percent,
-        grade: computed.grade,
-        passed: computed.passed,
-      },
-      note: input.reason,
-    });
 
     const [student] = await tx
       .select({

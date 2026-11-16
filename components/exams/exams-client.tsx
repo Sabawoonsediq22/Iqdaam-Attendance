@@ -49,7 +49,7 @@ import { usePrograms } from "@/hooks/use-programs";
 import { useExamTypes } from "@/hooks/use-exam-types";
 import { EXAM_STATUSES } from "@/lib/schema";
 import { formatIsoDate } from "@/lib/dates";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 
 const SORT_OPTIONS = [
@@ -126,7 +126,10 @@ export function ExamsClient() {
       });
       if (!res.ok) {
         const result = await res.json();
-        throw new Error(result.error || "Failed to delete exam");
+        // ApiError so humanizeError shows the server's exact reason verbatim
+        // (e.g. "Only draft exams can be deleted…" / "entered marks…") instead
+        // of the generic class-module fallback.
+        throw new ApiError(result.error || "Failed to delete exam");
       }
       toast.success("Exam deleted");
       invalidateExamData();

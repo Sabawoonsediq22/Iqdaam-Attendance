@@ -26,7 +26,9 @@ type SkeletonShape =
   | "reports"
   | "settings"
   | "expenses"
-  | "exams";
+  | "exams"
+  | "exam-detail"
+  | "exam-setup";
 
 type LoaderSize = "sm" | "md" | "lg";
 
@@ -178,6 +180,10 @@ function SkeletonPreview({
       return <ExpensesSkeleton />;
     case "exams":
       return <ExamsSkeleton />;
+    case "exam-detail":
+      return <ExamDetailSkeleton />;
+    case "exam-setup":
+      return <ExamSetupSkeleton />;
     default:
       return <GenericSkeleton size={size} />;
   }
@@ -483,6 +489,76 @@ function ExamsSkeleton() {
               <SkeletonBlock className="hidden h-5 w-24 rounded-lg md:block" />
               <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
               <SkeletonBlock className="h-8 w-16 shrink-0 rounded-lg" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* Exam detail: back link + title/badges header with action buttons, the
+   "Exam Information" card of DetailRows, and the five exam tabs */
+function ExamDetailSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-hidden>
+      {/* Header: back link, title + status/type/program badges, actions */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-2">
+          <SkeletonBlock className="h-8 w-44 rounded-lg" />
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBlock className="h-6 w-56 rounded-lg" />
+            <SkeletonBlock className="h-5 w-20 shrink-0 rounded-full" />
+            <SkeletonBlock className="h-5 w-24 shrink-0 rounded-full" />
+            <SkeletonBlock className="hidden h-5 w-24 shrink-0 rounded-full sm:block" />
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <SkeletonBlock className="h-9 w-24 rounded-lg" />
+          <SkeletonBlock className="hidden h-9 w-32 rounded-lg sm:block" />
+        </div>
+      </div>
+
+      {/* Exam information: 2-column DetailRow grid inside a card */}
+      <div className="rounded-xl border border-card-border bg-card p-4 sm:p-6">
+        <SkeletonBlock className="h-4 w-40 rounded-lg" />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="flex items-start gap-3">
+              <SkeletonBlock className="mt-0.5 h-8 w-8 shrink-0 rounded-md bg-primary/10" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <SkeletonBlock className="h-2.5 w-24 rounded-full" />
+                <SkeletonBlock className="h-3.5 w-32 max-w-full rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tabs: Sessions / Participants / Scheduling / Marks / Results */}
+      <div className="flex w-fit gap-2 rounded-lg border bg-muted/30 p-1">
+        <SkeletonBlock className="h-8 w-20 rounded-md" />
+        <SkeletonBlock className="h-8 w-24 rounded-md" />
+        <SkeletonBlock className="h-8 w-20 rounded-md" />
+        <SkeletonBlock className="h-8 w-16 rounded-md" />
+        <SkeletonBlock className="h-8 w-16 rounded-md" />
+      </div>
+    </div>
+  );
+}
+
+/* Exam setup dialog: compact list of named rows (exam types / rooms), each
+   with small edit/delete actions — mirrors the dialog's bordered list */
+function ExamSetupSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="space-y-4" aria-hidden>
+      <div className="divide-y rounded-lg border border-card-border bg-card">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="flex items-center justify-between gap-2 px-3 py-2.5">
+            <SkeletonBlock className="h-4 w-36 rounded-full" />
+            <div className="flex shrink-0 items-center gap-1">
+              <SkeletonBlock className="h-7 w-7 rounded-md" />
+              <SkeletonBlock className="h-7 w-7 rounded-md" />
             </div>
           </div>
         ))}

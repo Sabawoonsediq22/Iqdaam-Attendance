@@ -14,19 +14,21 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   ResponsiveDialog,
 } from "@/components/responsive-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Download,
+  Check,
   Loader2,
+  Search,
   ShieldBan,
   ShieldCheck,
   Trash2,
@@ -38,19 +40,19 @@ import { useExamParticipants, useInvalidateExamParticipants, type ExamParticipan
 import type { ExamDetail } from "@/hooks/use-exams";
 import type { ExamParticipantStatus } from "@/lib/schema";
 import { humanizeError } from "@/lib/humanizeError";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 /**
  * The Participants tab of the exam detail page: the materialized roster
- * (plan §10) with Sync-from-enrollment, manual add, and per-student
- * include/exclude/exempt controls. Exclusions and exemptions require a note
- * (the API enforces it; the note dialog here collects it).
+ * (plan §10) with manual add and per-student include/exclude/exempt
+ * controls. Exclusions and exemptions require a note (the API enforces it;
+ * the note dialog here collects it).
  */
 export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
   const { data: participants = [], isLoading } = useExamParticipants(exam.id);
   const invalidateParticipants = useInvalidateExamParticipants();
 
-  const [syncing, setSyncing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [noteTarget, setNoteTarget] = useState<{
     participant: ExamParticipantRow;
@@ -70,34 +72,6 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
 
   const canManage =
     exam.status !== "cancelled" && exam.status !== "completed";
-
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      const res = await fetch(`/api/exams/${exam.id}/participants/sync`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to sync roster");
-
-      if (data.added === 0 && data.eligible === 0) {
-        toast.info("No enrolled students found in the derivation set");
-      } else if (data.added === 0) {
-        toast.success(`Roster up to date — ${data.alreadyPresent} already present`);
-      } else {
-        toast.success(
-          `${data.added} student${data.added === 1 ? "" : "s"} added to the roster`
-        );
-      }
-      invalidateParticipants();
-    } catch (error) {
-      toast.error(humanizeError(error));
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const handleStatus = async (
     participant: ExamParticipantRow,
@@ -161,24 +135,14 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           </span>
         </CardTitle>
         {canManage && (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setAddOpen(true)}
-            >
-              <UserPlus className="h-4 w-4" />
-              Add Student
-            </Button>
-            <Button size="sm" onClick={handleSync} disabled={syncing}>
-              {syncing ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              Sync from Enrollment
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setAddOpen(true)}
+          >
+            <UserPlus className="h-4 w-4" />
+            Add Student
+          </Button>
         )}
       </CardHeader>
       <CardContent>
@@ -190,16 +154,12 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           <EmptyState
             icon={Users}
             title="No participants yet"
-            description="Sync the roster from class enrollment, or add individual students manually. Exclusions and exemptions stay in place across re-syncs."
+            description="Add students to the roster manually. Exclusions and exemptions are noted on the roster itself."
             action={
               canManage ? (
-                <Button onClick={handleSync} disabled={syncing}>
-                  {syncing ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
-                  Sync from Enrollment
+                <Button onClick={() => setAddOpen(true)}>
+                  <UserPlus className="h-4 w-4" />
+                  Add Student
                 </Button>
               ) : undefined
             }
@@ -406,6 +366,7 @@ function AddParticipantDialog({
 
   const rostered = new Set(rosteredIds);
   const options = students.filter((student) => !rostered.has(student.id));
+  const selected = options.find((student) => student.id === studentId);
 
   const handleAdd = async () => {
     if (!studentId) return;
@@ -435,29 +396,58 @@ function AddParticipantDialog({
         if (!next) onClose();
       }}
       title="Add Student"
-      description="Manually add a student from any class — e.g. a transfer student. They participate in every session and count toward room capacity."
+      description="Search and select a student to add to this exam's roster."
       contentClassName="sm:max-w-md"
     >
       <div className="space-y-4">
-        <Select value={studentId} onValueChange={setStudentId}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select a student" />
-          </SelectTrigger>
-          <SelectContent>
+        <Command className="rounded-lg border">
+          <CommandInput
+            placeholder="Search by name, father name or student ID..."
+            autoFocus
+          />
+          <CommandList className="max-h-64">
             {options.length === 0 ? (
-              <div className="px-2 py-1.5 text-sm text-muted-foreground">
+              <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">
                 No unrostered students
-              </div>
+              </CommandEmpty>
             ) : (
-              options.map((student) => (
-                <SelectItem key={student.id} value={student.id}>
-                  {student.name}
-                  {student.studentId ? ` (${student.studentId})` : ""}
-                </SelectItem>
-              ))
+              <CommandGroup className="p-2">
+                {options.map((student) => (
+                  <CommandItem
+                    key={student.id}
+                    value={`${student.name} ${student.fatherName} ${student.studentId ?? ""}`}
+                    onSelect={() => setStudentId(student.id)}
+                    className="flex cursor-pointer items-center gap-3 rounded-md p-2.5 transition-colors hover:bg-muted/50"
+                  >
+                    <Check
+                      className={cn(
+                        "h-4 w-4 shrink-0",
+                        studentId === student.id
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-sm font-medium">
+                        {student.name}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {student.fatherName}
+                        {student.studentId ? ` · ${student.studentId}` : ""}
+                      </span>
+                    </div>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
             )}
-          </SelectContent>
-        </Select>
+          </CommandList>
+        </Command>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          {selected
+            ? `Selected: ${selected.name}`
+            : `${options.length} unrostered student${options.length === 1 ? "" : "s"} available`}
+        </p>
         <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose}>
             Cancel
@@ -527,7 +517,7 @@ function ParticipantNoteDialog({
           autoFocus
         />
         <p className="text-xs text-muted-foreground">
-          The note is kept on the roster and survives re-syncs from enrollment.
+          The note is kept on the roster.
         </p>
         <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose}>

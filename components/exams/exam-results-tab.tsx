@@ -49,6 +49,7 @@ import {
 import { humanizeError } from "@/lib/humanizeError";
 import { formatIsoDate } from "@/lib/dates";
 import { toast } from "sonner";
+import { Loader } from "../loader";
 
 type MarkStatus = "present" | "absent" | "exempt";
 
@@ -233,7 +234,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-10">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <Loader />
           </div>
         ) : results.length === 0 ? (
           <EmptyState

@@ -31,14 +31,13 @@ import { ExamParticipantsTab } from "@/components/exams/exam-participants-tab";
 import { ExamSchedulingTab } from "@/components/exams/exam-scheduling-tab";
 import { ExamMarksTab } from "@/components/exams/exam-marks-tab";
 import { ExamResultsTab } from "@/components/exams/exam-results-tab";
-import { ExamAuditTab } from "@/components/exams/exam-audit-tab";
 import {
   useExamDetail,
   useInvalidateExamData,
   type ExamDetail,
 } from "@/hooks/use-exams";
 import { formatIsoDate } from "@/lib/dates";
-import { humanizeError } from "@/lib/humanizeError";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import type { GradeBand } from "@/lib/schema";
 
@@ -66,7 +65,9 @@ export function ExamDetailClient() {
       const res = await fetch(`/api/exams/${examId}`, { method: "DELETE" });
       if (!res.ok) {
         const result = await res.json();
-        throw new Error(result.error || "Failed to delete exam");
+        // ApiError so humanizeError shows the server's exact reason verbatim
+        // instead of the generic class-module fallback.
+        throw new ApiError(result.error || "Failed to delete exam");
       }
       toast.success("Exam deleted");
       invalidateExamData();
@@ -80,7 +81,7 @@ export function ExamDetailClient() {
   if (isLoading) {
     return (
       <div className="p-4 lg:p-6" data-testid="exam-detail-loading">
-        <Loader variant="skeleton" shape="profile" className="max-w-none" />
+        <Loader variant="skeleton" shape="exam-detail" className="max-w-none" />
       </div>
     );
   }
@@ -257,7 +258,6 @@ export function ExamDetailClient() {
           <TabsTrigger value="scheduling">Scheduling</TabsTrigger>
           <TabsTrigger value="marks">Marks</TabsTrigger>
           <TabsTrigger value="results">Results</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
         <TabsContent value="sessions" className="mt-4">
           <ExamSessionsTab exam={exam} />
@@ -273,9 +273,6 @@ export function ExamDetailClient() {
         </TabsContent>
         <TabsContent value="results" className="mt-4">
           <ExamResultsTab exam={exam} />
-        </TabsContent>
-        <TabsContent value="history" className="mt-4">
-          <ExamAuditTab exam={exam} />
         </TabsContent>
       </Tabs>
 
