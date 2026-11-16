@@ -769,7 +769,8 @@ export const examParticipants = pgTable(
     // included | excluded | exempt
     status: varchar("status").notNull().default("included"),
     // auto (legacy rows derived from enrollment) | manual (individually
-    // added). New rows are always manual; legacy auto rows stay readable.
+    // added) | class (added with their class's enrollment). Legacy auto
+    // rows stay readable; new rows are always manual or class.
     source: varchar("source").notNull().default("auto"),
     // Required for exclusions/exemptions at the API level.
     note: text("note"),
@@ -1874,6 +1875,28 @@ export const addExamParticipantSchema = z.object({
     .nullable(),
 });
 
+/**
+ * POST /api/exams/[id]/participants/bulk body — one or more individual
+ * students and/or one or more whole classes (each class contributes its
+ * currently enrolled students). At least one of the two lists is required.
+ */
+export const bulkAddExamParticipantsSchema = z
+  .object({
+    studentIds: z
+      .array(z.string().uuid("Invalid student ID"))
+      .max(1000, "At most 1000 students can be added at once")
+      .optional(),
+    classIds: z
+      .array(z.string().uuid("Invalid class ID"))
+      .max(100, "At most 100 classes can be added at once")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      (data.studentIds?.length ?? 0) + (data.classIds?.length ?? 0) > 0,
+    "Select at least one student or one class"
+  );
+
 /* ── Smart scheduling (plan §5.1/§5.2/§13.3) ───────────────────────────── */
 
 /** One daily time window, canonical `h:mm A` text (lib/time.ts). */
@@ -1899,8 +1922,7 @@ export const schedulingSlotSchema = z
 /**
  * The generator inputs persisted in `exams.schedulingPrefs` (plan §5.2) so
  * regeneration reproduces intent. Every field is optional — the service
- * merges them over sensible defaults, and the participant sync writes
- * `classIds` (the roster derivation set).
+ * merges them over sensible defaults.
  */
 export const schedulePrefsSchema = z.object({
   classIds: z

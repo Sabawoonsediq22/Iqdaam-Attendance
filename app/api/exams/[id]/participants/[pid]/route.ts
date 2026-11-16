@@ -173,11 +173,11 @@ export async function DELETE(
       );
     }
 
-    if (existing[0].source !== "manual") {
+    if (existing[0].source === "auto") {
       return NextResponse.json(
         {
           error:
-            "Derived participants cannot be deleted — exclude them instead so re-syncs don't resurrect them.",
+            "Legacy enrollment-derived participants cannot be deleted — exclude them instead.",
         },
         { status: 409 }
       );

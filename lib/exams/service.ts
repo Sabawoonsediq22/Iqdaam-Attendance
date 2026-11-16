@@ -56,6 +56,141 @@ export class ExamServiceError extends Error {
   }
 }
 
+/** Result of a bulk roster add, reported to the UI as a toast. */
+export interface BulkAddParticipantsResult {
+  /** Roster rows created by this add. */
+  added: number;
+  /** Students that were already on the roster (untouched). */
+  alreadyPresent: number;
+}
+
+/**
+ * Adds many students to the roster at once (plan §10.2): individually
+ * selected students and/or the full current enrollment of whole classes.
+ * One transaction that validates the exam state, resolves the class
+ * enrollments, and inserts every net-new student as `included` —
+ * `source='class'` for students coming from a class selection (so the
+ * Source column shows where they came from) and `source='manual'` for the
+ * individually picked ones. Idempotent via the (examId, studentId) unique
+ * key: students already on the roster, in any status, are left as they are.
+ */
+export async function bulkAddExamParticipants(
+  examId: string,
+  input: { studentIds?: string[]; classIds?: string[] }
+): Promise<BulkAddParticipantsResult> {
+  return db.transaction(async (tx) => {
+    const [exam] = await tx
+      .select({ id: exams.id, status: exams.status })
+      .from(exams)
+      .where(eq(exams.id, examId));
+
+    if (!exam) {
+      throw new ExamServiceError("Exam not found", 404);
+    }
+    if (exam.status === "cancelled" || exam.status === "completed") {
+      throw new ExamServiceError(
+        exam.status === "cancelled"
+          ? "A cancelled exam's roster can no longer change"
+          : "A completed exam's roster can no longer change",
+        409
+      );
+    }
+
+    // ── Resolve the candidate sets ────────────────────────────────────────
+    const requestedStudentIds = Array.from(new Set(input.studentIds ?? []));
+    if (requestedStudentIds.length > 0) {
+      const found = await tx
+        .select({ id: students.id })
+        .from(students)
+        .where(inArray(students.id, requestedStudentIds));
+      if (found.length !== requestedStudentIds.length) {
+        throw new ExamServiceError(
+          "One or more selected students no longer exist",
+          400
+        );
+      }
+    }
+
+    const classIds = Array.from(new Set(input.classIds ?? []));
+    let classStudentIds: string[] = [];
+    if (classIds.length > 0) {
+      const foundClasses = await tx
+        .select({ id: classes.id })
+        .from(classes)
+        .where(inArray(classes.id, classIds));
+      if (foundClasses.length !== classIds.length) {
+        throw new ExamServiceError(
+          "One or more selected classes no longer exist",
+          400
+        );
+      }
+
+      const enrollments = await tx
+        .selectDistinct({ studentId: studentClasses.studentId })
+        .from(studentClasses)
+        .where(inArray(studentClasses.classId, classIds));
+      classStudentIds = enrollments.map((row) => row.studentId);
+    }
+
+    if (requestedStudentIds.length === 0 && classStudentIds.length === 0) {
+      throw new ExamServiceError(
+        "The selected class list is empty — enroll students in the classes first",
+        409
+      );
+    }
+
+    // ── Insert the net-new ones (class adds first, individual second) ─────
+    const existing = await tx
+      .select({ studentId: examParticipants.studentId })
+      .from(examParticipants)
+      .where(eq(examParticipants.examId, examId));
+    const rosteredIds = new Set(existing.map((row) => row.studentId));
+
+    const missingClassIds = classStudentIds.filter((id) => !rosteredIds.has(id));
+    const missingManualIds = requestedStudentIds.filter(
+      (id) => !rosteredIds.has(id) && !classStudentIds.includes(id)
+    );
+
+    let added = 0;
+    const insertMissing = async (
+      ids: string[],
+      source: "class" | "manual"
+    ) => {
+      // Chunked so a very large selection stays within parameter limits.
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const inserted = await tx
+          .insert(examParticipants)
+          .values(
+            chunk.map((studentId) => ({
+              examId,
+              studentId,
+              status: "included",
+              source,
+              note: null,
+            }))
+          )
+          .onConflictDoNothing()
+          .returning({ id: examParticipants.id });
+        added += inserted.length;
+      }
+    };
+
+    await insertMissing(missingClassIds, "class");
+    await insertMissing(missingManualIds, "manual");
+
+    const distinctCandidates = new Set([
+      ...requestedStudentIds,
+      ...classStudentIds,
+    ]).size;
+
+    return {
+      added,
+      alreadyPresent: distinctCandidates - added,
+    };
+  });
+}
+
 /**
  * A student's exam history (plan §10.3): every exam they are rostered on
  * (any participant status — the UI badges exclusions), plus the published

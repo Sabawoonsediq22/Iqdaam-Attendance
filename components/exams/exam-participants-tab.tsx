@@ -54,6 +54,7 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
   const invalidateParticipants = useInvalidateExamParticipants();
 
   const [addOpen, setAddOpen] = useState(false);
+  const [addClassOpen, setAddClassOpen] = useState(false);
   const [noteTarget, setNoteTarget] = useState<{
     participant: ExamParticipantRow;
     status: ExamParticipantStatus;
@@ -135,14 +136,24 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           </span>
         </CardTitle>
         {canManage && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setAddOpen(true)}
-          >
-            <UserPlus className="h-4 w-4" />
-            Add Student
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setAddClassOpen(true)}
+            >
+              <Users className="h-4 w-4" />
+              Add Class
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setAddOpen(true)}
+            >
+              <UserPlus className="h-4 w-4" />
+              Add Student
+            </Button>
+          </div>
         )}
       </CardHeader>
       <CardContent>
@@ -154,13 +165,19 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           <EmptyState
             icon={Users}
             title="No participants yet"
-            description="Add students to the roster manually. Exclusions and exemptions are noted on the roster itself."
+            description="Add a whole class's enrollment or pick individual students. Exclusions and exemptions are noted on the roster itself."
             action={
               canManage ? (
-                <Button onClick={() => setAddOpen(true)}>
-                  <UserPlus className="h-4 w-4" />
-                  Add Student
-                </Button>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button variant="outline" onClick={() => setAddClassOpen(true)}>
+                    <Users className="h-4 w-4" />
+                    Add Class
+                  </Button>
+                  <Button onClick={() => setAddOpen(true)}>
+                    <UserPlus className="h-4 w-4" />
+                    Add Student
+                  </Button>
+                </div>
               ) : undefined
             }
           />
@@ -213,12 +230,14 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
                     <TableCell className="hidden lg:table-cell">
                       <Badge
                         variant={
-                          participant.source === "manual"
-                            ? "secondary"
-                            : "outline"
+                          participant.source === "auto" ? "outline" : "secondary"
                         }
                       >
-                        {participant.source === "manual" ? "Manual" : "Enrollment"}
+                        {participant.source === "manual"
+                          ? "Manual"
+                          : participant.source === "class"
+                            ? "Class"
+                            : "Enrollment"}
                       </Badge>
                     </TableCell>
                     <TableCell className="hidden max-w-[200px] truncate text-xs text-muted-foreground xl:table-cell">
@@ -275,12 +294,17 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
                               <ShieldCheck className="h-4 w-4 text-warning" />
                             </Button>
                           )}
-                          {participant.source === "manual" && (
+                          {(participant.source === "manual" ||
+                            participant.source === "class") && (
                             <Button
                               size="icon"
                               variant="ghost"
                               aria-label={`Remove ${participant.studentName}`}
-                              title="Remove manually added participant"
+                              title={
+                                participant.source === "class"
+                                  ? "Remove class-added participant"
+                                  : "Remove manually added participant"
+                              }
                               disabled={busyId === participant.id}
                               onClick={() => handleDelete(participant)}
                             >
@@ -303,6 +327,12 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           examId={exam.id}
           rosteredIds={participants.map((participant) => participant.studentId)}
           onClose={() => setAddOpen(false)}
+        />
+      )}
+      {addClassOpen && (
+        <AddClassParticipantsDialog
+          examId={exam.id}
+          onClose={() => setAddClassOpen(false)}
         />
       )}
       {noteTarget && (
@@ -347,13 +377,18 @@ function AddParticipantDialog({
 }) {
   // Mounted only while open (the parent renders it conditionally), so the
   // selection starts empty without a reset effect.
-  const [studentId, setStudentId] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const invalidateParticipants = useInvalidateExamParticipants();
 
   // The shared students cache — same key the students page uses, so the
   // dialog never issues its own duplicate request while that page is warm.
-  const { data: students = [] } = useQuery<
+  const {
+    data: students = [],
+    isLoading: studentsLoading,
+    isError: studentsError,
+    refetch: refetchStudents,
+  } = useQuery<
     { id: string; name: string; fatherName: string; studentId: string | null }[]
   >({
     queryKey: ["/api/students"],
@@ -366,20 +401,32 @@ function AddParticipantDialog({
 
   const rostered = new Set(rosteredIds);
   const options = students.filter((student) => !rostered.has(student.id));
-  const selected = options.find((student) => student.id === studentId);
+  const selectedSet = new Set(selectedIds);
+
+  const toggleStudent = (studentId: string) => {
+    setSelectedIds((current) =>
+      current.includes(studentId)
+        ? current.filter((id) => id !== studentId)
+        : [...current, studentId]
+    );
+  };
 
   const handleAdd = async () => {
-    if (!studentId) return;
+    if (selectedIds.length === 0) return;
     setSaving(true);
     try {
-      const res = await fetch(`/api/exams/${examId}/participants`, {
+      const res = await fetch(`/api/exams/${examId}/participants/bulk`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId }),
+        body: JSON.stringify({ studentIds: selectedIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to add participant");
-      toast.success("Student added to the roster");
+      if (!res.ok) throw new Error(data.error || "Failed to add participants");
+      toast.success(
+        data.added === 1
+          ? "1 student added to the roster"
+          : `${data.added} students added to the roster`
+      );
       invalidateParticipants();
       onClose();
     } catch (error) {
@@ -395,8 +442,8 @@ function AddParticipantDialog({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title="Add Student"
-      description="Search and select a student to add to this exam's roster."
+      title="Add Students"
+      description="Search and select one or more students to add to this exam's roster."
       contentClassName="sm:max-w-md"
     >
       <div className="space-y-4">
@@ -406,9 +453,26 @@ function AddParticipantDialog({
             autoFocus
           />
           <CommandList className="max-h-64">
-            {options.length === 0 ? (
+            {studentsLoading ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Loading students...
+              </div>
+            ) : studentsError ? (
+              <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
+                <p>Couldn&apos;t load students.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => refetchStudents()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : options.length === 0 ? (
               <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">
-                No unrostered students
+                No matching students
               </CommandEmpty>
             ) : (
               <CommandGroup className="p-2">
@@ -416,13 +480,13 @@ function AddParticipantDialog({
                   <CommandItem
                     key={student.id}
                     value={`${student.name} ${student.fatherName} ${student.studentId ?? ""}`}
-                    onSelect={() => setStudentId(student.id)}
+                    onSelect={() => toggleStudent(student.id)}
                     className="flex cursor-pointer items-center gap-3 rounded-md p-2.5 transition-colors hover:bg-muted/50"
                   >
                     <Check
                       className={cn(
                         "h-4 w-4 shrink-0",
-                        studentId === student.id
+                        selectedSet.has(student.id)
                           ? "opacity-100"
                           : "opacity-0"
                       )}
@@ -443,17 +507,213 @@ function AddParticipantDialog({
           </CommandList>
         </Command>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Search className="h-3.5 w-3.5 shrink-0" />
-          {selected
-            ? `Selected: ${selected.name}`
-            : `${options.length} unrostered student${options.length === 1 ? "" : "s"} available`}
+          {studentsLoading
+            ? "Loading students..."
+            : selectedIds.length === 0
+              ? `${options.length} unrostered student${options.length === 1 ? "" : "s"} available`
+              : `${selectedIds.length} student${selectedIds.length === 1 ? "" : "s"} selected`}
         </p>
         <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={handleAdd} disabled={!studentId || saving}>
+          <Button
+            onClick={handleAdd}
+            disabled={studentsLoading || selectedIds.length === 0 || saving}
+          >
             {saving ? <Loader2 className="animate-spin" /> : <UserPlus className="h-4 w-4" />}
+            Add to Roster
+          </Button>
+        </div>
+      </div>
+    </ResponsiveDialog>
+  );
+}
+
+/* ── Class-based add dialog ────────────────────────────────────────────── */
+
+interface ClassOption {
+  id: string;
+  name: string;
+  teacher: string;
+  program: string | null;
+  studentCount: number;
+  rosteredCount: number;
+}
+
+function AddClassParticipantsDialog({
+  examId,
+  onClose,
+}: {
+  examId: string;
+  onClose: () => void;
+}) {
+  // Mounted only while open (the parent renders it conditionally), so the
+  // selection starts empty without a reset effect.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const invalidateParticipants = useInvalidateExamParticipants();
+
+  const {
+    data: classOptions = [],
+    isLoading: classesLoading,
+    isError: classesError,
+    refetch: refetchClasses,
+  } = useQuery<ClassOption[]>({
+    queryKey: ["exam-class-options", examId],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/exams/${examId}/participants/class-options`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) throw new Error("Failed to fetch classes");
+      return res.json();
+    },
+  });
+
+  const selectedSet = new Set(selectedIds);
+  // Total new students the selected classes will contribute (per-class
+  // count minus that class's already-rostered students; a student enrolled
+  // in two selected classes is only inserted once by the API).
+  const willAddCount = classOptions
+    .filter((option) => selectedSet.has(option.id))
+    .reduce(
+      (sum, option) =>
+        sum + Math.max(option.studentCount - option.rosteredCount, 0),
+      0
+    );
+
+  const toggleClass = (classId: string) => {
+    setSelectedIds((current) =>
+      current.includes(classId)
+        ? current.filter((id) => id !== classId)
+        : [...current, classId]
+    );
+  };
+
+  const handleAdd = async () => {
+    if (selectedIds.length === 0) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/exams/${examId}/participants/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ classIds: selectedIds }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to add participants");
+      toast.success(
+        data.added === 1
+          ? "1 student added to the roster"
+          : `${data.added} students added to the roster`
+      );
+      invalidateParticipants();
+      onClose();
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ResponsiveDialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title="Add Class Participants"
+      description="Select one or more classes to add every currently enrolled student of each class to this exam's roster."
+      contentClassName="sm:max-w-md"
+    >
+      <div className="space-y-4">
+        <Command className="rounded-lg border">
+          <CommandInput
+            placeholder="Search classes by name, teacher or program..."
+            autoFocus
+          />
+          <CommandList className="max-h-64">
+            {classesLoading ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Loading classes...
+              </div>
+            ) : classesError ? (
+              <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
+                <p>Couldn&apos;t load classes.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => refetchClasses()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : classOptions.length === 0 ? (
+              <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">
+                No matching classes
+              </CommandEmpty>
+            ) : (
+              <CommandGroup className="p-2">
+                {classOptions.map((option) => {
+                  const selectable = option.studentCount > 0;
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={`${option.name} ${option.teacher} ${option.program ?? ""}`}
+                      disabled={!selectable}
+                      onSelect={() => selectable && toggleClass(option.id)}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-3 rounded-md p-2.5 transition-colors hover:bg-muted/50",
+                        !selectable && "cursor-not-allowed opacity-60"
+                      )}
+                    >
+                      <Check
+                        className={cn(
+                          "h-4 w-4 shrink-0",
+                          selectedSet.has(option.id) ? "opacity-100" : "opacity-0"
+                        )}
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="truncate text-sm font-medium">
+                          {option.name}
+                        </span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {option.teacher}
+                          {option.program ? ` · ${option.program}` : ""}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {selectable
+                          ? option.rosteredCount > 0
+                            ? `${option.studentCount - option.rosteredCount} new · ${option.rosteredCount} on roster`
+                            : `${option.studentCount} student${option.studentCount === 1 ? "" : "s"}`
+                          : "No students"}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            )}
+          </CommandList>
+        </Command>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {classesLoading
+            ? "Loading classes..."
+            : selectedIds.length === 0
+              ? `${classOptions.length} class${classOptions.length === 1 ? "" : "es"} available`
+              : `${selectedIds.length} class${selectedIds.length === 1 ? "" : "es"} selected · ${willAddCount} new student${willAddCount === 1 ? "" : "s"} will be added`}
+        </p>
+        <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleAdd}
+            disabled={classesLoading || selectedIds.length === 0 || saving}
+          >
+            {saving ? <Loader2 className="animate-spin" /> : <Users className="h-4 w-4" />}
             Add to Roster
           </Button>
         </div>
