@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -94,11 +95,10 @@ export function ExamMarksTab({ exam }: { exam: ExamDetail }) {
         <div className="space-y-1">
           <CardTitle className="text-base">Marks Entry</CardTitle>
           <CardDescription>
-            One grid per paper. Absent/exempt rows never carry marks; a
-            present row without a value blocks publication.
+            One grid per paper.
           </CardDescription>
         </div>
-        <div className="w-64">
+        <div className="w-30 sm:w-64">
           <Select
             value={sessionId ?? undefined}
             onValueChange={(value) => setSessionId(value)}
@@ -157,6 +157,14 @@ function MarksGridEditor({
   );
 
   const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
+
+  // Marks already exist for this session when any row was saved before
+  // (the grid left-joins saved marks, so only untouched rows have no
+  // enteredAt). The first successful save flips this to "update" mode.
+  const [hasSavedMarks, setHasSavedMarks] = useState(() =>
+    grid.rows.some((row) => row.enteredAt !== null)
+  );
 
   const published = grid.exam.resultsPublished;
   const maxMarks = grid.session.effectiveMaxMarks;
@@ -216,9 +224,21 @@ function MarksGridEditor({
         throw new Error(result.error || "Failed to save the marks");
       }
       const saved = (await res.json()) as { saved: number };
-      toast.success(
-        `Saved ${saved.saved} entr${saved.saved === 1 ? "y" : "ies"} for "${grid.session.title}"`
-      );
+      setHasSavedMarks(true);
+      // Refresh the cached grid so its enteredAt stamps stay accurate
+      // (the button then keeps reading "Update Marks" on revisit).
+      await queryClient.invalidateQueries({
+        queryKey: ["/api/exams", examId, "sessions", grid.session.id, "marks"],
+      });
+      if (hasSavedMarks) {
+        toast.success(
+          `Updated ${saved.saved} entr${saved.saved === 1 ? "y" : "ies"} for "${grid.session.title}"`
+        );
+      } else {
+        toast.success(
+          `Saved ${saved.saved} entr${saved.saved === 1 ? "y" : "ies"} for "${grid.session.title}"`
+        );
+      }
     } catch (saveError) {
       toast.error(humanizeError(saveError));
     } finally {
@@ -253,13 +273,13 @@ function MarksGridEditor({
             Results published — read-only
           </Badge>
         ) : (
-          <Button onClick={handleSave} disabled={saving} size="sm">
+          <Button onClick={handleSave} disabled={saving} size="sm" className="ml-auto">
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Save className="h-4 w-4" />
             )}
-            Save Marks
+            {hasSavedMarks ? "Update Marks" : "Save Marks"}
           </Button>
         )}
       </div>

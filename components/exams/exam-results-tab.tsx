@@ -193,7 +193,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
           <CardDescription>
             {published
               ? `Published ${formatIsoDate(exam.resultsPublishedAt!)} — corrections below are audited with a reason.`
-              : "Publishing computes every student's total, percent, and grade and stamps the exam as completed."}
+              : "Publishgin stamps the exam as completed."}
           </CardDescription>
         </div>
         {!published && (
@@ -203,7 +203,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
             ) : (
               <Upload className="h-4 w-4" />
             )}
-            Publish Results
+            <span className="hidden sm:block">Publish Results</span>
           </Button>
         )}
       </CardHeader>
@@ -243,7 +243,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
             description={
               published
                 ? "Publication ran but stored no rows — this should not happen; re-publish after checking the roster."
-                : "Enter marks for every paper (Marks tab), then publish. Each participant gets a total, percent, grade, and pass/fail."
+                : "Enter marks for every paper, then publish."
             }
           />
         ) : (

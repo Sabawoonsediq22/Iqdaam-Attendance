@@ -5,6 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/components/ui/avatar";
 import {
   Table,
   TableBody,
@@ -26,9 +32,8 @@ import {
 } from "@/components/responsive-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Check,
+  BookOpen,
   Loader2,
-  Search,
   ShieldBan,
   ShieldCheck,
   Trash2,
@@ -38,10 +43,11 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { useExamParticipants, useInvalidateExamParticipants, type ExamParticipantRow } from "@/hooks/use-exam-participants";
 import type { ExamDetail } from "@/hooks/use-exams";
-import type { ExamParticipantStatus } from "@/lib/schema";
-import { humanizeError } from "@/lib/humanizeError";
-import { cn } from "@/lib/utils";
+import type { ExamParticipantStatus, Student } from "@/lib/schema";
+import { ApiError, humanizeError } from "@/lib/humanizeError";
+import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
 import { toast } from "sonner";
+import { Loader } from "../loader";
 
 /**
  * The Participants tab of the exam detail page: the materialized roster
@@ -159,7 +165,7 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
       <CardContent>
         {isLoading ? (
           <div className="flex items-center justify-center py-10">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <Loader />
           </div>
         ) : participants.length === 0 ? (
           <EmptyState
@@ -325,6 +331,7 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
       {addOpen && (
         <AddParticipantDialog
           examId={exam.id}
+          examTitle={exam.title}
           rosteredIds={participants.map((participant) => participant.studentId)}
           onClose={() => setAddOpen(false)}
         />
@@ -332,6 +339,8 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
       {addClassOpen && (
         <AddClassParticipantsDialog
           examId={exam.id}
+          examTitle={exam.title}
+          rosteredIds={participants.map((participant) => participant.studentId)}
           onClose={() => setAddClassOpen(false)}
         />
       )}
@@ -368,10 +377,12 @@ function RosterStatusBadge({ status }: { status: string }) {
 
 function AddParticipantDialog({
   examId,
+  examTitle,
   rosteredIds,
   onClose,
 }: {
   examId: string;
+  examTitle: string;
   rosteredIds: string[];
   onClose: () => void;
 }) {
@@ -381,16 +392,15 @@ function AddParticipantDialog({
   const [saving, setSaving] = useState(false);
   const invalidateParticipants = useInvalidateExamParticipants();
 
-  // The shared students cache — same key the students page uses, so the
-  // dialog never issues its own duplicate request while that page is warm.
+  // The shared students cache — same key the students page and the
+  // enrollment modal use, so the dialog never issues its own duplicate
+  // request while those are warm.
   const {
     data: students = [],
     isLoading: studentsLoading,
     isError: studentsError,
     refetch: refetchStudents,
-  } = useQuery<
-    { id: string; name: string; fatherName: string; studentId: string | null }[]
-  >({
+  } = useQuery<Student[]>({
     queryKey: ["/api/students"],
     queryFn: async () => {
       const res = await fetch("/api/students", { cache: "no-store" });
@@ -400,8 +410,9 @@ function AddParticipantDialog({
   });
 
   const rostered = new Set(rosteredIds);
-  const options = students.filter((student) => !rostered.has(student.id));
-  const selectedSet = new Set(selectedIds);
+  const availableCount = students.filter(
+    (student) => !rostered.has(student.id)
+  ).length;
 
   const toggleStudent = (studentId: string) => {
     setSelectedIds((current) =>
@@ -412,16 +423,28 @@ function AddParticipantDialog({
   };
 
   const handleAdd = async () => {
-    if (selectedIds.length === 0) return;
+    // Drop any selection that landed on the roster since it was made (live
+    // roster updates, double submissions) — already-rostered students are
+    // never sent, so a duplicate row can't be created from here.
+    const effectiveIds = selectedIds.filter((id) => !rostered.has(id));
+    if (effectiveIds.length === 0) {
+      toast.warning("No students were added — they are already on the roster.");
+      onClose();
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/exams/${examId}/participants/bulk`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentIds: selectedIds }),
+        body: JSON.stringify({ studentIds: effectiveIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to add participants");
+      if (!res.ok) {
+        // ApiError keeps the server's own wording instead of a generic
+        // fallback message (enrollment-modal pattern).
+        throw new ApiError(data.error || "Failed to add participants");
+      }
       toast.success(
         data.added === 1
           ? "1 student added to the roster"
@@ -436,6 +459,9 @@ function AddParticipantDialog({
     }
   };
 
+  const submitLabel =
+    selectedIds.length > 1 ? `Add ${selectedIds.length} Students` : "Add Student";
+
   return (
     <ResponsiveDialog
       open
@@ -443,88 +469,160 @@ function AddParticipantDialog({
         if (!next) onClose();
       }}
       title="Add Students"
-      description="Search and select one or more students to add to this exam's roster."
-      contentClassName="sm:max-w-md"
-    >
-      <div className="space-y-4">
-        <Command className="rounded-lg border">
-          <CommandInput
-            placeholder="Search by name, father name or student ID..."
-            autoFocus
-          />
-          <CommandList className="max-h-64">
-            {studentsLoading ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                Loading students...
-              </div>
-            ) : studentsError ? (
-              <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
-                <p>Couldn&apos;t load students.</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => refetchStudents()}
-                >
-                  Retry
-                </Button>
-              </div>
-            ) : options.length === 0 ? (
-              <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">
-                No matching students
-              </CommandEmpty>
-            ) : (
-              <CommandGroup className="p-2">
-                {options.map((student) => (
-                  <CommandItem
-                    key={student.id}
-                    value={`${student.name} ${student.fatherName} ${student.studentId ?? ""}`}
-                    onSelect={() => toggleStudent(student.id)}
-                    className="flex cursor-pointer items-center gap-3 rounded-md p-2.5 transition-colors hover:bg-muted/50"
-                  >
-                    <Check
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        selectedSet.has(student.id)
-                          ? "opacity-100"
-                          : "opacity-0"
-                      )}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="truncate text-sm font-medium">
-                        {student.name}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {student.fatherName}
-                        {student.studentId ? ` · ${student.studentId}` : ""}
-                      </span>
-                    </div>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+      description={`Add existing students to ${examTitle}'s roster.`}
+      contentClassName="sm:max-w-xl"
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-2 sm:justify-start">
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              {selectedIds.length === 0
+                ? "Nothing selected"
+                : `${selectedIds.length} selected`}
+            </p>
+            {selectedIds.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds([])}
+                disabled={saving}
+              >
+                Clear
+              </Button>
             )}
-          </CommandList>
-        </Command>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {studentsLoading
-            ? "Loading students..."
-            : selectedIds.length === 0
-              ? `${options.length} unrostered student${options.length === 1 ? "" : "s"} available`
-              : `${selectedIds.length} student${selectedIds.length === 1 ? "" : "s"} selected`}
-        </p>
-        <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={handleAdd}
-            disabled={studentsLoading || selectedIds.length === 0 || saving}
-          >
-            {saving ? <Loader2 className="animate-spin" /> : <UserPlus className="h-4 w-4" />}
-            Add to Roster
-          </Button>
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleAdd}
+              disabled={saving || studentsLoading || selectedIds.length === 0}
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" aria-hidden />}
+              {saving ? "Adding..." : submitLabel}
+            </Button>
+          </div>
         </div>
+      }
+    >
+      <div className="space-y-3">
+        {/* Context strip: which exam, and how full the roster already is */}
+        <div className="rounded-lg border bg-primary/5 p-3">
+          <p className="font-semibold text-primary">{examTitle}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {rostered.size} on roster · {availableCount} available to add
+          </p>
+        </div>
+
+        {studentsLoading ? (
+          <div
+            role="status"
+            className="flex items-center justify-center py-10 text-sm text-muted-foreground"
+          >
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+            Loading...
+          </div>
+        ) : studentsError ? (
+          <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+            <p>Couldn&apos;t load students.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => refetchStudents()}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <Command className="rounded-lg border">
+            <CommandInput placeholder="Search by name, student ID, father's name..." />
+            <CommandList className="max-h-72">
+              <CommandEmpty>
+                {students.length === 0
+                  ? "No students yet. Add students first."
+                  : "No students match your search."}
+              </CommandEmpty>
+              <CommandGroup>
+                {students.map((student) => {
+                  const isOnRoster = rostered.has(student.id);
+                  const isChecked = selectedIds.includes(student.id);
+                  return (
+                    <CommandItem
+                      key={student.id}
+                      value={`${student.name} ${student.studentId ?? ""} ${student.fatherName}`}
+                      disabled={isOnRoster}
+                      onSelect={() => toggleStudent(student.id)}
+                      className={cn(
+                        "flex items-start gap-3 p-3 data-[disabled=true]:opacity-100",
+                        isChecked
+                          ? "bg-accent text-accent-foreground"
+                          : "cursor-pointer"
+                      )}
+                    >
+                      <Checkbox
+                        checked={isChecked}
+                        disabled={isOnRoster}
+                        tabIndex={-1}
+                        onClick={(event) => event.stopPropagation()}
+                        onCheckedChange={() => toggleStudent(student.id)}
+                        aria-label={`Select ${student.name}`}
+                        className="mt-1"
+                      />
+                      <Avatar className="h-9 w-9 shrink-0">
+                        <AvatarImage
+                          src={getStudentAvatarSrc(
+                            student.avatar,
+                            student.gender
+                          )}
+                          alt={student.name}
+                        />
+                        <AvatarFallback className="text-xs">
+                          {getInitials(student.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="truncate font-medium">
+                            {student.name}
+                          </span>
+                          {student.studentId && (
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {student.studentId}
+                            </span>
+                          )}
+                          {isOnRoster && (
+                            <Badge variant="secondary">On roster</Badge>
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">
+                          Father: {student.fatherName} · {student.gender}
+                          {student.phone ? ` · ${student.phone}` : ""}
+                        </p>
+                      </div>
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        )}
+
+        {!studentsLoading && !studentsError && (
+          <p className="text-xs text-muted-foreground">
+            Students
+            already on this exam&apos;s roster are marked{" "}
+            <span className="font-medium">On roster</span> and can&apos;t be
+            picked again.
+          </p>
+        )}
       </div>
     </ResponsiveDialog>
   );
@@ -543,9 +641,13 @@ interface ClassOption {
 
 function AddClassParticipantsDialog({
   examId,
+  examTitle,
+  rosteredIds,
   onClose,
 }: {
   examId: string;
+  examTitle: string;
+  rosteredIds: string[];
   onClose: () => void;
 }) {
   // Mounted only while open (the parent renders it conditionally), so the
@@ -571,17 +673,10 @@ function AddClassParticipantsDialog({
     },
   });
 
-  const selectedSet = new Set(selectedIds);
-  // Total new students the selected classes will contribute (per-class
-  // count minus that class's already-rostered students; a student enrolled
-  // in two selected classes is only inserted once by the API).
-  const willAddCount = classOptions
-    .filter((option) => selectedSet.has(option.id))
-    .reduce(
-      (sum, option) =>
-        sum + Math.max(option.studentCount - option.rosteredCount, 0),
-      0
-    );
+  const rostered = new Set(rosteredIds);
+  const selectableClassCount = classOptions.filter(
+    (option) => option.studentCount - option.rosteredCount > 0
+  ).length;
 
   const toggleClass = (classId: string) => {
     setSelectedIds((current) =>
@@ -592,16 +687,31 @@ function AddClassParticipantsDialog({
   };
 
   const handleAdd = async () => {
-    if (selectedIds.length === 0) return;
+    // Drop any selected class whose students all landed on the roster since
+    // the selection was made (live roster updates, double submissions) —
+    // nothing new to add means nothing is sent.
+    const effectiveIds = selectedIds.filter((id) => {
+      const option = classOptions.find((item) => item.id === id);
+      return option ? option.studentCount - option.rosteredCount > 0 : false;
+    });
+    if (effectiveIds.length === 0) {
+      toast.warning("No students were added — they are already on the roster.");
+      onClose();
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/exams/${examId}/participants/bulk`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ classIds: selectedIds }),
+        body: JSON.stringify({ classIds: effectiveIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to add participants");
+      if (!res.ok) {
+        // ApiError keeps the server's own wording instead of a generic
+        // fallback message (enrollment-modal pattern).
+        throw new ApiError(data.error || "Failed to add participants");
+      }
       toast.success(
         data.added === 1
           ? "1 student added to the roster"
@@ -616,6 +726,11 @@ function AddClassParticipantsDialog({
     }
   };
 
+  const submitLabel =
+    selectedIds.length > 1
+      ? `Add ${selectedIds.length} Classes`
+      : "Add Class";
+
   return (
     <ResponsiveDialog
       open
@@ -623,100 +738,162 @@ function AddClassParticipantsDialog({
         if (!next) onClose();
       }}
       title="Add Class Participants"
-      description="Select one or more classes to add every currently enrolled student of each class to this exam's roster."
-      contentClassName="sm:max-w-md"
+      description={`Add every currently enrolled student of the selected classes to ${examTitle}'s roster.`}
+      contentClassName="sm:max-w-xl"
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-2 sm:justify-start">
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              {selectedIds.length === 0
+                ? "Nothing selected"
+                : `${selectedIds.length} class${selectedIds.length === 1 ? "" : "es"} selected`}
+            </p>
+            {selectedIds.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds([])}
+                disabled={saving}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleAdd}
+              disabled={saving || classesLoading || selectedIds.length === 0}
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" aria-hidden />}
+              {saving ? "Adding..." : submitLabel}
+            </Button>
+          </div>
+        </div>
+      }
     >
-      <div className="space-y-4">
-        <Command className="rounded-lg border">
-          <CommandInput
-            placeholder="Search classes by name, teacher or program..."
-            autoFocus
-          />
-          <CommandList className="max-h-64">
-            {classesLoading ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                Loading classes...
-              </div>
-            ) : classesError ? (
-              <div className="flex flex-col items-center gap-3 py-6 text-center text-sm text-muted-foreground">
-                <p>Couldn&apos;t load classes.</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => refetchClasses()}
-                >
-                  Retry
-                </Button>
-              </div>
-            ) : classOptions.length === 0 ? (
-              <CommandEmpty className="py-6 text-center text-sm text-muted-foreground">
-                No matching classes
+      <div className="space-y-3">
+        {/* Context strip: which exam, and how full the roster already is */}
+        <div className="rounded-lg border bg-primary/5 p-3">
+          <p className="font-semibold text-primary">{examTitle}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {rostered.size} on roster · {selectableClassCount} class
+            {selectableClassCount === 1 ? "" : "es"} with students to add
+          </p>
+        </div>
+
+        {classesLoading ? (
+          <div
+            role="status"
+            className="flex items-center justify-center py-10 text-sm text-muted-foreground"
+          >
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+            Loading...
+          </div>
+        ) : classesError ? (
+          <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+            <p>Couldn&apos;t load classes.</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => refetchClasses()}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <Command className="rounded-lg border">
+            <CommandInput placeholder="Search classes by name, teacher or program..." />
+            <CommandList className="max-h-72">
+              <CommandEmpty>
+                {classOptions.length === 0
+                  ? "No classes yet. Create a class first."
+                  : "No classes match your search."}
               </CommandEmpty>
-            ) : (
-              <CommandGroup className="p-2">
+              <CommandGroup>
                 {classOptions.map((option) => {
-                  const selectable = option.studentCount > 0;
+                  const newCount = Math.max(
+                    option.studentCount - option.rosteredCount,
+                    0
+                  );
+                  // A class whose students are all on the roster cannot add
+                  // anyone — keep it visible but unselectable, marked with a
+                  // badge so the reason is readable (Enrolled-badge pattern).
+                  const isOnRoster =
+                    option.studentCount > 0 && newCount === 0;
+                  const isSelectable = newCount > 0;
+                  const isChecked = selectedIds.includes(option.id);
                   return (
                     <CommandItem
                       key={option.id}
                       value={`${option.name} ${option.teacher} ${option.program ?? ""}`}
-                      disabled={!selectable}
-                      onSelect={() => selectable && toggleClass(option.id)}
+                      disabled={!isSelectable}
+                      onSelect={() => isSelectable && toggleClass(option.id)}
                       className={cn(
-                        "flex cursor-pointer items-center gap-3 rounded-md p-2.5 transition-colors hover:bg-muted/50",
-                        !selectable && "cursor-not-allowed opacity-60"
+                        "flex items-start gap-3 p-3 data-[disabled=true]:opacity-100",
+                        isChecked
+                          ? "bg-accent text-accent-foreground"
+                          : "cursor-pointer"
                       )}
                     >
-                      <Check
-                        className={cn(
-                          "h-4 w-4 shrink-0",
-                          selectedSet.has(option.id) ? "opacity-100" : "opacity-0"
-                        )}
+                      <Checkbox
+                        checked={isChecked}
+                        disabled={!isSelectable}
+                        tabIndex={-1}
+                        onClick={(event) => event.stopPropagation()}
+                        onCheckedChange={() => isSelectable && toggleClass(option.id)}
+                        aria-label={`Select ${option.name}`}
+                        className="mt-1"
                       />
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate text-sm font-medium">
-                          {option.name}
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {option.teacher}
-                          {option.program ? ` · ${option.program}` : ""}
-                        </span>
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                        <BookOpen className="h-4 w-4" aria-hidden />
                       </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {selectable
-                          ? option.rosteredCount > 0
-                            ? `${option.studentCount - option.rosteredCount} new · ${option.rosteredCount} on roster`
-                            : `${option.studentCount} student${option.studentCount === 1 ? "" : "s"}`
-                          : "No students"}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="truncate font-medium">
+                            {option.name}
+                          </span>
+                          {isOnRoster && (
+                            <Badge variant="secondary">On roster</Badge>
+                          )}
+                        </div>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {option.teacher}
+                          {option.program ? ` · ${option.program}` : ""} ·{" "}
+                          {option.studentCount === 0
+                            ? "No students"
+                            : isOnRoster
+                              ? `All ${option.studentCount} on roster`
+                              : `${newCount} student${newCount === 1 ? "" : "s"} to add`}
+                        </p>
+                      </div>
                     </CommandItem>
                   );
                 })}
               </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {classesLoading
-            ? "Loading classes..."
-            : selectedIds.length === 0
-              ? `${classOptions.length} class${classOptions.length === 1 ? "" : "es"} available`
-              : `${selectedIds.length} class${selectedIds.length === 1 ? "" : "es"} selected · ${willAddCount} new student${willAddCount === 1 ? "" : "s"} will be added`}
-        </p>
-        <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            onClick={handleAdd}
-            disabled={classesLoading || selectedIds.length === 0 || saving}
-          >
-            {saving ? <Loader2 className="animate-spin" /> : <Users className="h-4 w-4" />}
-            Add to Roster
-          </Button>
-        </div>
+            </CommandList>
+          </Command>
+        )}
+
+        {!classesLoading && !classesError && (
+          <p className="text-xs text-muted-foreground">
+            Classes whose
+            students are all on the roster are marked{" "}
+            <span className="font-medium">On roster</span> and can&apos;t be
+            picked again; partially rostered classes only add their new
+            students.
+          </p>
+        )}
       </div>
     </ResponsiveDialog>
   );

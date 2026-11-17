@@ -535,7 +535,7 @@ function ExamDetailSkeleton() {
         </div>
       </div>
 
-      {/* Tabs: Sessions / Participants / Scheduling / Marks / Results */}
+      {/* Tabs: Sessions / Participants / Marks / Results */}
       <div className="flex w-fit gap-2 rounded-lg border bg-muted/30 p-1">
         <SkeletonBlock className="h-8 w-20 rounded-md" />
         <SkeletonBlock className="h-8 w-24 rounded-md" />

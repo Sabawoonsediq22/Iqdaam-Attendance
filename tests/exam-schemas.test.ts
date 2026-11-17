@@ -1,21 +1,16 @@
 /**
  * Zod surface tests for the examination module (plan §16.1): session
- * window/time validations, scheduling prefs, the generate/apply bodies,
- * marks bounds and the absent rule, and the correction-reason requirement.
+ * window/time validations, the manual-placement body, marks bounds and
+ * the absent rule, and the correction-reason requirement.
  */
 
 import { describe, expect, it } from "vitest";
 import {
-  applyScheduleSchema,
   bulkExamMarksSchema,
   correctResultSchema,
-  generateScheduleSchema,
   insertExamMarkSchema,
   insertExamSessionSchema,
-  schedulePrefsSchema,
-  schedulingSlotSchema,
 } from "@/lib/schema";
-import { todayIsoDate } from "@/lib/dates";
 
 describe("insertExamSessionSchema", () => {
   const validSession = {
@@ -68,115 +63,6 @@ describe("insertExamSessionSchema", () => {
     expect(
       insertExamSessionSchema.safeParse({ ...validSession, durationMinutes: 0 })
         .success
-    ).toBe(false);
-  });
-});
-
-describe("schedulingSlotSchema", () => {
-  it("accepts a canonical slot and rejects inverted ones", () => {
-    expect(
-      schedulingSlotSchema.safeParse({ start: "8:00 AM", end: "1:00 PM" }).success
-    ).toBe(true);
-    expect(
-      schedulingSlotSchema.safeParse({ start: "1:00 PM", end: "8:00 AM" }).success
-    ).toBe(false);
-    expect(
-      schedulingSlotSchema.safeParse({ start: "9:00 AM", end: "9:00 AM" }).success
-    ).toBe(false);
-  });
-});
-
-describe("schedulePrefsSchema", () => {
-  it("accepts an empty object (all fields optional)", () => {
-    expect(schedulePrefsSchema.safeParse({}).success).toBe(true);
-  });
-
-  it("bounds the daily limits and rest values", () => {
-    expect(
-      schedulePrefsSchema.safeParse({ maxExamsPerStudentPerDay: 0 }).success
-    ).toBe(false);
-    expect(
-      schedulePrefsSchema.safeParse({ maxExamsPerStudentPerDay: 13 }).success
-    ).toBe(false);
-    expect(
-      schedulePrefsSchema.safeParse({ minRestMinutes: -1 }).success
-    ).toBe(false);
-    expect(
-      schedulePrefsSchema.safeParse({ maxExamsPerStudentPerDay: 3 }).success
-    ).toBe(true);
-  });
-
-  it("rejects invalid weekdays and more than 4 slots", () => {
-    expect(schedulePrefsSchema.safeParse({ weekdays: [7] }).success).toBe(false);
-    expect(
-      schedulePrefsSchema.safeParse({
-        dailySlots: Array.from({ length: 5 }, () => ({
-          start: "8:00 AM",
-          end: "9:00 AM",
-        })),
-      }).success
-    ).toBe(false);
-  });
-
-  it("rejects an unknown preferred period", () => {
-    expect(
-      schedulePrefsSchema.safeParse({ preferredPeriod: "evening" }).success
-    ).toBe(false);
-  });
-});
-
-describe("generateScheduleSchema", () => {
-  it("accepts prefs plus an optional seed", () => {
-    expect(
-      generateScheduleSchema.safeParse({
-        weekdays: [1, 2],
-        dailySlots: [{ start: "8:00 AM", end: "12:00 PM" }],
-        seed: 7,
-      }).success
-    ).toBe(true);
-    expect(generateScheduleSchema.safeParse({ seed: -1 }).success).toBe(false);
-    expect(generateScheduleSchema.safeParse({ seed: 2147483648 }).success).toBe(
-      false
-    );
-  });
-});
-
-describe("applyScheduleSchema", () => {
-  const placement = {
-    sessionId: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
-    date: todayIsoDate(),
-    startMin: 540,
-    endMin: 600,
-    roomId: "room-1",
-    invigilatorId: null,
-  };
-
-  it("accepts a proposal and bounds placements", () => {
-    expect(applyScheduleSchema.safeParse({ placements: [placement] }).success).toBe(
-      true
-    );
-    expect(
-      applyScheduleSchema.safeParse({
-        placements: Array.from({ length: 501 }, () => placement),
-      }).success
-    ).toBe(false);
-  });
-
-  it("rejects malformed dates and out-of-range minutes", () => {
-    expect(
-      applyScheduleSchema.safeParse({
-        placements: [{ ...placement, date: "20-11-2026" }],
-      }).success
-    ).toBe(false);
-    expect(
-      applyScheduleSchema.safeParse({
-        placements: [{ ...placement, startMin: 1440 }],
-      }).success
-    ).toBe(false);
-    expect(
-      applyScheduleSchema.safeParse({
-        placements: [{ ...placement, endMin: 1441 }],
-      }).success
     ).toBe(false);
   });
 });

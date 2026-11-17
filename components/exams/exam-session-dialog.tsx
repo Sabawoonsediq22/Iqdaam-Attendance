@@ -170,7 +170,7 @@ export function ExamSessionDialog({
       description={
         isEdit
           ? "Update this paper. The change is validated against room, capacity, and time-conflict rules."
-          : `Add a paper to "${exam.title}". Leave the date empty to place it later (manually or by the scheduler).`
+          : `Add a paper to "${exam.title}". Leave the date empty to place it later.`
       }
       contentClassName="sm:max-w-2xl"
     >

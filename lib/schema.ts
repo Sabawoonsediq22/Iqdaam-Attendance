@@ -651,8 +651,9 @@ export const exams = pgTable(
     // entity and none is introduced (plan §3.1).
     term: text("term"),
     description: text("description"),
-    // Scheduling window = the default generation range for the timetable.
-    // Canonical YYYY-MM-DD text (lib/dates.ts), like all dates in the app.
+    // The exam's date window; sessions are placed inside it, and the
+    // timetable and reports read from it. Canonical YYYY-MM-DD text
+    // (lib/dates.ts), like all dates in the app.
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
     // Default per-session maximum; a session may override it (maxMarks).
@@ -660,10 +661,6 @@ export const exams = pgTable(
     passingMarks: integer("passing_marks").notNull(),
     // Optional grade bands; NULL = pass/fail only.
     gradeBands: jsonb("grade_bands"),
-    // Generator preferences persisted so regeneration reproduces intent
-    // (breaks, daily limits, resource selection). Schema in
-    // insertExamSchema; interpreted by lib/exams in later phases.
-    schedulingPrefs: jsonb("scheduling_prefs"),
     // draft | scheduled | ongoing | completed | cancelled
     status: varchar("status").notNull().default("draft"),
     cancelReason: text("cancel_reason"),
@@ -1652,7 +1649,6 @@ const examBaseSchema = createInsertSchema(exams, {
   resultsPublishedAt: true,
   resultsPublishedBy: true,
   createdBy: true,
-  schedulingPrefs: true,
   createdAt: true,
   updatedAt: true,
 });
@@ -1897,97 +1893,12 @@ export const bulkAddExamParticipantsSchema = z
     "Select at least one student or one class"
   );
 
-/* ── Smart scheduling (plan §5.1/§5.2/§13.3) ───────────────────────────── */
-
-/** One daily time window, canonical `h:mm A` text (lib/time.ts). */
-export const schedulingSlotSchema = z
-  .object({
-    start: z
-      .string()
-      .trim()
-      .min(1, "Every time slot needs a start time")
-      .refine((value) => parseTime(value) !== null, "Enter a valid start time (e.g., 8:00 AM)"),
-    end: z
-      .string()
-      .trim()
-      .min(1, "Every time slot needs an end time")
-      .refine((value) => parseTime(value) !== null, "Enter a valid end time (e.g., 1:00 PM)"),
-  })
-  .refine(
-    (slot) =>
-      timeToMinutes(parseTime(slot.start)!) < timeToMinutes(parseTime(slot.end)!),
-    "A slot's end time must be after its start time"
-  );
+/* ── Timetable placement (manual-move validator, plan §8.1) ────────────── */
 
 /**
- * The generator inputs persisted in `exams.schedulingPrefs` (plan §5.2) so
- * regeneration reproduces intent. Every field is optional — the service
- * merges them over sensible defaults.
+ * POST /api/exams/[id]/sessions/[sessionId]/validate body: one candidate
+ * placement for the manual conflict check against the exam's timetable.
  */
-export const schedulePrefsSchema = z.object({
-  classIds: z
-    .array(z.string().uuid("Invalid class ID"))
-    .max(200, "At most 200 classes can be selected")
-    .optional(),
-  /** Active rooms the generator may use; empty = every active room. */
-  roomIds: z
-    .array(z.string().uuid("Invalid room ID"))
-    .max(200, "At most 200 rooms can be selected")
-    .optional(),
-  /** Active teachers the generator may assign as invigilators. */
-  invigilatorIds: z
-    .array(z.string().uuid("Invalid teacher ID"))
-    .max(300, "At most 300 invigilators can be selected")
-    .optional(),
-  /** Weekdays inside the exam window that host exams (0 = Sunday … 6). */
-  weekdays: z
-    .array(z.number().int().min(0, "Invalid weekday").max(6, "Invalid weekday"))
-    .max(7)
-    .optional(),
-  /** Daily time windows (the same windows on every available day). */
-  dailySlots: z
-    .array(schedulingSlotSchema)
-    .max(4, "At most 4 daily time slots")
-    .optional(),
-  maxExamsPerStudentPerDay: z
-    .number()
-    .int("Daily exam limit must be a whole number")
-    .min(1, "A student must be able to sit at least one exam per day")
-    .max(12, "At most 12 exams per student per day")
-    .optional(),
-  minRestMinutes: z
-    .number()
-    .int("Minimum rest must be a whole number of minutes")
-    .min(0, "Minimum rest cannot be negative")
-    .max(480, "Minimum rest cannot exceed 8 hours")
-    .optional(),
-  roomTurnaroundMinutes: z
-    .number()
-    .int("Room turnaround must be a whole number of minutes")
-    .min(0, "Room turnaround cannot be negative")
-    .max(240, "Room turnaround cannot exceed 4 hours")
-    .optional(),
-  preferredPeriod: z.enum(["morning", "afternoon"]).nullable().optional(),
-  classTeacherFirst: z.boolean().optional(),
-});
-
-export type SchedulePrefs = z.infer<typeof schedulePrefsSchema>;
-
-/**
- * POST /api/exams/[id]/schedule/generate body: the wizard's current inputs
- * plus an optional seed (a different seed produces an equally valid
- * alternative arrangement — plan §6.3).
- */
-export const generateScheduleSchema = schedulePrefsSchema.extend({
-  seed: z
-    .number()
-    .int("Seed must be a whole number")
-    .min(0)
-    .max(2147483647)
-    .optional(),
-});
-
-/** One placement of the Apply proposal (engine output, plan §8.3). */
 export const schedulePlacementSchema = z.object({
   sessionId: z.string().min(1, "Session is required"),
   date: z
@@ -2005,18 +1916,6 @@ export const schedulePlacementSchema = z.object({
     .max(1440, "End cannot be past midnight"),
   invigilatorId: z.string().min(1, "Invigilator is required").nullable(),
   roomId: z.string().min(1, "Room is required").nullable(),
-});
-
-/**
- * POST /api/exams/[id]/schedule/apply body: the full proposal (including
- * locked placements re-submitted as-is) plus the explicit replace
- * confirmation required when a timetable is already applied (plan §5.1).
- */
-export const applyScheduleSchema = z.object({
-  placements: z
-    .array(schedulePlacementSchema)
-    .max(500, "At most 500 placements can be applied"),
-  confirmReplace: z.boolean().optional(),
 });
 
 /**

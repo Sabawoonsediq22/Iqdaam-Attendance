@@ -1,10 +1,10 @@
 /**
- * Pure TypeScript types for the scheduling engine's inputs and outputs.
- * No Drizzle types leak into the engine (plan §13.2): `lib/exams/service.ts`
- * builds these plain snapshots from the DB and the engine returns data.
+ * Pure TypeScript types for the timetable constraint validator's inputs
+ * and outputs. No Drizzle types leak into the validators (plan §13.2):
+ * `lib/exams/service.ts` builds these plain snapshots from the DB.
  *
  * All times are minutes-since-midnight integers; all dates are canonical
- * `YYYY-MM-DD` text (lib/dates.ts) — the engine does integer arithmetic only.
+ * `YYYY-MM-DD` text (lib/dates.ts) — integer arithmetic only.
  */
 
 /** One schedulable paper: an exam session with its participant load. */
@@ -132,35 +132,4 @@ export interface SchedulingIssue {
   /** Second session for pairwise conflicts. */
   otherSessionId?: string;
   message: string;
-}
-
-/** Soft-constraint violation or heads-up (never blocks Apply). */
-export interface SchedulingWarning {
-  code:
-    | "spread-load"
-    | "period-preference"
-    | "room-reuse"
-    | "cohort-room-change"
-    | "capacity-near-miss"
-    | "class-schedule-overlap";
-  sessionId?: string;
-  message: string;
-}
-
-export interface SchedulingResult {
-  /** Final placements: locked ones first, then generated ones. */
-  placements: SchedulingPlacement[];
-  /** Sessions that could not be placed, with precise reasons. */
-  unscheduled: {
-    sessionId: string;
-    title: string;
-    reasons: SchedulingIssue[];
-  }[];
-  /** Soft-constraint violations and capacity near-misses. */
-  warnings: SchedulingWarning[];
-  /** Weighted soft-penalty sum over the final timetable (lower is better). */
-  score: number;
-  /** True when generation cannot proceed at all (pre-check failure). */
-  infeasible: boolean;
-  infeasibleReasons: SchedulingIssue[];
 }

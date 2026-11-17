@@ -194,6 +194,9 @@ export async function POST(
           invigilatorId: data.invigilatorId || null,
           maxMarks: data.maxMarks ?? null,
           notes: data.notes || null,
+          // Fully placed (date + start + end) at creation = scheduled.
+          status:
+            data.date && startTime && endTime ? "scheduled" : "unscheduled",
         })
         .returning();
 

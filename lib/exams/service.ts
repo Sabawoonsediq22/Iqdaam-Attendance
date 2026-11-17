@@ -10,7 +10,6 @@ import {
   examTypes,
   exams,
   programs,
-  schedulePrefsSchema,
   studentClasses,
   students,
   teachers,
@@ -19,13 +18,11 @@ import {
 import type {
   ExamMarkStatus,
   ExamSession,
-  SchedulePrefs,
   StudentExamHistoryItem,
 } from "@/lib/schema";
 import { addDaysIso, todayIsoDate } from "@/lib/dates";
-import { formatTime, minutesToTime, parseTime, timeToMinutes } from "@/lib/time";
-import { generateTimetable } from "@/lib/exams/scheduling";
-import { validatePlacement, validateTimetable, weekdayOf } from "@/lib/exams/constraints";
+import { parseTime, timeToMinutes } from "@/lib/time";
+import { validatePlacement, weekdayOf } from "@/lib/exams/constraints";
 import { computeExamResult, findMissingMarks } from "@/lib/exams/marks";
 import type { ComputedResult } from "@/lib/exams/marks";
 import type {
@@ -34,7 +31,6 @@ import type {
   SchedulingDay,
   SchedulingIssue,
   SchedulingPlacement,
-  SchedulingResult,
   SchedulingSession,
 } from "@/lib/exams/types";
 
@@ -502,14 +498,14 @@ export async function validateSessionPlacement(options: {
   }
 }
 
-/* ── Smart scheduling (plan §5.1, §6, §8) ──────────────────────────────── */
+/* ── Timetable context & manual-move validation (plan §8.1) ────────────── */
 
 /** Anything that can run queries: the db client or a transaction. */
 type DbExecutor =
   | typeof db
   | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Engine defaults for prefs the admin has not configured (plan §7). */
+/** Default constraint rules for placement validation (plan §7). */
 const SCHEDULING_DEFAULTS = {
   weekdays: [0, 1, 2, 3, 4, 5, 6] as number[],
   dailySlots: [{ start: "8:00 AM", end: "1:00 PM" }],
@@ -523,86 +519,22 @@ const SCHEDULING_DEFAULTS = {
 /** Hard cap on generated window length — a defensive guard, not a UI limit. */
 const MAX_WINDOW_DAYS = 120;
 
-/** One proposal placement enriched with the display names the UI renders. */
-export interface ScheduleProposalPlacement {
-  sessionId: string;
-  sessionTitle: string;
-  date: string;
-  startMin: number;
-  endMin: number;
-  startTime: string;
-  endTime: string;
-  roomId: string | null;
-  roomName: string | null;
-  invigilatorId: string | null;
-  invigilatorName: string | null;
-  locked: boolean;
-}
-
-/** The generate endpoint's response — a proposal, never auto-published. */
-export interface ScheduleProposal {
-  placements: ScheduleProposalPlacement[];
-  unscheduled: {
-    sessionId: string;
-    title: string;
-    reasons: SchedulingIssue[];
-  }[];
-  warnings: SchedulingResult["warnings"];
-  score: number;
-  infeasible: boolean;
-  infeasibleReasons: SchedulingIssue[];
-  seed: number;
-  lockedSessionIds: string[];
-  resourceSummary: {
-    availableDays: number;
-    rooms: number;
-    invigilators: number;
-    sessions: number;
-  };
-}
-
-/** The apply endpoint's response. */
-export interface ApplyScheduleResult {
-  applied: number;
-  reset: number;
-  locked: number;
-  replacedExisting: boolean;
-  examStatus: string;
-  /** Users to notify (admins + teachers of participating classes). */
-  notifyUserIds: string[];
-}
-
 /**
- * Normalizes the free-form schedulingPrefs jsonb against the Zod schema,
- * falling back to defaults for anything missing/invalid.
- */
-function normalizePrefs(raw: unknown): SchedulePrefs {
-  const parsed = schedulePrefsSchema.safeParse(raw ?? {});
-  return parsed.success ? parsed.data : {};
-}
-
-/**
- * Builds the pure engine's input snapshot from the DB (plan §13.2): the
- * exam's sessions with their roster load, active rooms/invigilators
- * (filtered by prefs), the available days/slots inside the exam window,
- * the rules, and the locked placements — this exam's sessions pinned by
- * entered marks, plus other exams' scheduled sessions overlapping the
- * window (their shared participants travel with them so the engine can
- * prevent cross-exam student conflicts).
+ * Builds the constraint-checking snapshot from the DB (plan §13.2): the
+ * exam's sessions with their roster load, every active room/invigilator,
+ * the available days/slots inside the exam window, the default rules, and
+ * the locked placements — this exam's sessions pinned by entered marks,
+ * plus other exams' scheduled sessions overlapping the window (their
+ * shared participants travel with them so cross-exam student clashes are
+ * caught).
  *
- * Must run inside a transaction so Apply sees a consistent snapshot.
+ * Backs the manual placement validator (validateSessionMove) — the same
+ * shared validator every placement change obeys.
  */
 export async function buildSchedulingContext(
   examId: string,
   executor: DbExecutor
-): Promise<{
-  context: SchedulingContext;
-  prefs: SchedulePrefs;
-  sessionRows: ExamSession[];
-  roster: { studentIds: string[]; classIds: string[]; classTeachers: Record<string, string | null> };
-  rooms: { id: string; name: string; capacity: number }[];
-  invigilators: { id: string; name: string }[];
-}> {
+): Promise<{ context: SchedulingContext; sessionRows: ExamSession[] }> {
   const [exam] = await executor
     .select({
       id: exams.id,
@@ -611,7 +543,6 @@ export async function buildSchedulingContext(
       status: exams.status,
       startDate: exams.startDate,
       endDate: exams.endDate,
-      schedulingPrefs: exams.schedulingPrefs,
     })
     .from(exams)
     .where(eq(exams.id, examId));
@@ -619,8 +550,6 @@ export async function buildSchedulingContext(
   if (!exam) {
     throw new ExamServiceError("Exam not found", 404);
   }
-
-  const stored = normalizePrefs(exam.schedulingPrefs);
 
   // ── Sessions (papers) ────────────────────────────────────────────────────
   const sessionRows = await executor
@@ -666,7 +595,7 @@ export async function buildSchedulingContext(
     ...load,
   }));
 
-  // ── Rooms and invigilators, filtered by the selected resource sets ──────
+  // ── Rooms and invigilators ───────────────────────────────────────────────
   const roomRows = await executor
     .select({
       id: examRooms.id,
@@ -674,32 +603,16 @@ export async function buildSchedulingContext(
       capacity: examRooms.capacity,
     })
     .from(examRooms)
-    .where(
-      and(
-        eq(examRooms.isActive, true),
-        stored.roomIds && stored.roomIds.length > 0
-          ? inArray(examRooms.id, stored.roomIds)
-          : undefined
-      )
-    );
+    .where(eq(examRooms.isActive, true));
 
   const invigilatorRows = await executor
     .select({ id: teachers.id, name: teachers.name })
     .from(teachers)
-    .where(
-      and(
-        eq(teachers.isActive, true),
-        stored.invigilatorIds && stored.invigilatorIds.length > 0
-          ? inArray(teachers.id, stored.invigilatorIds)
-          : undefined
-      )
-    );
+    .where(eq(teachers.isActive, true));
 
   // ── Days: window ∩ selected weekdays, each with the daily slots ─────────
-  const weekdays = new Set(stored.weekdays?.length ? stored.weekdays : SCHEDULING_DEFAULTS.weekdays);
-  const slotSpecs = stored.dailySlots?.length
-    ? stored.dailySlots
-    : SCHEDULING_DEFAULTS.dailySlots;
+  const weekdays = new Set(SCHEDULING_DEFAULTS.weekdays);
+  const slotSpecs = SCHEDULING_DEFAULTS.dailySlots;
   const slots = slotSpecs
     .map((slot) => {
       const start = parseTime(slot.start);
@@ -859,305 +772,18 @@ export async function buildSchedulingContext(
     invigilatorIds: invigilatorRows.map((row) => row.id),
     days,
     rules: {
-      minRestMinutes:
-        stored.minRestMinutes ?? SCHEDULING_DEFAULTS.minRestMinutes,
-      maxExamsPerStudentPerDay:
-        stored.maxExamsPerStudentPerDay ??
-        SCHEDULING_DEFAULTS.maxExamsPerStudentPerDay,
-      roomTurnaroundMinutes:
-        stored.roomTurnaroundMinutes ??
-        SCHEDULING_DEFAULTS.roomTurnaroundMinutes,
-      preferredPeriod:
-        stored.preferredPeriod !== undefined
-          ? stored.preferredPeriod
-          : SCHEDULING_DEFAULTS.preferredPeriod,
+      minRestMinutes: SCHEDULING_DEFAULTS.minRestMinutes,
+      maxExamsPerStudentPerDay: SCHEDULING_DEFAULTS.maxExamsPerStudentPerDay,
+      roomTurnaroundMinutes: SCHEDULING_DEFAULTS.roomTurnaroundMinutes,
+      preferredPeriod: SCHEDULING_DEFAULTS.preferredPeriod,
       morningEndsMin: 720,
-      classTeacherFirst:
-        stored.classTeacherFirst ?? SCHEDULING_DEFAULTS.classTeacherFirst,
+      classTeacherFirst: SCHEDULING_DEFAULTS.classTeacherFirst,
     },
     locked,
     classTeachers,
   };
 
-  return {
-    context,
-    prefs: stored,
-    sessionRows,
-    roster: { studentIds: rosterStudentIds, classIds, classTeachers },
-    rooms: roomRows,
-    invigilators: invigilatorRows,
-  };
-}
-
-/** Merges the request prefs over the stored ones, dropping undefined keys. */
-function mergePrefs(
-  stored: SchedulePrefs,
-  input: SchedulePrefs
-): SchedulePrefs {
-  const patch = Object.fromEntries(
-    Object.entries(input).filter(([, value]) => value !== undefined)
-  );
-  return { ...stored, ...patch } as SchedulePrefs;
-}
-
-/**
- * Runs the generator against a fresh snapshot and returns a PROPOSAL
- * (plan §5.1 step 5) — nothing is persisted except the merged
- * schedulingPrefs so regeneration reproduces intent.
- */
-export async function generateExamSchedule(
-  examId: string,
-  input: SchedulePrefs & { seed?: number }
-): Promise<ScheduleProposal> {
-  const seed = input.seed ?? 1;
-
-  return db.transaction(async (tx) => {
-    const [exam] = await tx
-      .select({ id: exams.id, status: exams.status, schedulingPrefs: exams.schedulingPrefs })
-      .from(exams)
-      .where(eq(exams.id, examId));
-
-    if (!exam) {
-      throw new ExamServiceError("Exam not found", 404);
-    }
-    if (exam.status === "cancelled" || exam.status === "completed") {
-      throw new ExamServiceError(
-        exam.status === "cancelled"
-          ? "A cancelled exam cannot be scheduled"
-          : "A completed exam's timetable can no longer change",
-        409
-      );
-    }
-
-    const stored = normalizePrefs(exam.schedulingPrefs);
-    const merged = mergePrefs(stored, input);
-
-    const snapshot = await buildSchedulingContext(examId, tx);
-
-    if (snapshot.context.sessions.length === 0) {
-      throw new ExamServiceError(
-        "Add at least one session (paper) before generating a timetable",
-        409
-      );
-    }
-
-    const result = generateTimetable(snapshot.context, { seed });
-
-    // Persist the merged prefs (seed excluded) for reproducible regeneration.
-    await tx
-      .update(exams)
-      .set({ schedulingPrefs: merged, updatedAt: new Date() })
-      .where(eq(exams.id, examId));
-
-    const roomsById = new Map(snapshot.rooms.map((room) => [room.id, room]));
-    const invigilatorsById = new Map(
-      snapshot.invigilators.map((teacher) => [teacher.id, teacher.name])
-    );
-    const sessionsById = new Map(
-      snapshot.context.sessions.map((item) => [item.id, item])
-    );
-    const lockedIds = new Set(
-      snapshot.context.locked
-        .filter((lock) => !lock.external)
-        .map((lock) => lock.sessionId)
-    );
-
-    const placements: ScheduleProposalPlacement[] = result.placements.map(
-      (placement) => {
-        const session = sessionsById.get(placement.sessionId);
-        return {
-          ...placement,
-          sessionTitle: session?.title ?? placement.sessionId,
-          startTime: formatTime(minutesToTime(placement.startMin)),
-          endTime: formatTime(minutesToTime(placement.endMin)),
-          roomName: placement.roomId
-            ? roomsById.get(placement.roomId)?.name ?? null
-            : null,
-          invigilatorName: placement.invigilatorId
-            ? invigilatorsById.get(placement.invigilatorId) ?? null
-            : null,
-          locked: lockedIds.has(placement.sessionId),
-        };
-      }
-    );
-
-    return {
-      placements,
-      unscheduled: result.unscheduled,
-      warnings: result.warnings,
-      score: result.score,
-      infeasible: result.infeasible,
-      infeasibleReasons: result.infeasibleReasons,
-      seed,
-      lockedSessionIds: Array.from(lockedIds),
-      resourceSummary: {
-        availableDays: snapshot.context.days.length,
-        rooms: snapshot.context.rooms.length,
-        invigilators: snapshot.context.invigilatorIds.length,
-        sessions: snapshot.context.sessions.length,
-      },
-    };
-  });
-}
-
-/**
- * Persists a generated proposal (plan §5.1 step 7 / §8.3): one transaction
- * that locks the exam row, rebuilds the scheduling snapshot from fresh
- * state, re-validates the entire proposal with the shared validator, and
- * only then writes sessions + exam status. On any conflict the
- * transaction throws a 409 ExamServiceError carrying the full issue list —
- * nothing is saved.
- */
-export async function applyExamSchedule(
-  examId: string,
-  placements: SchedulingPlacement[],
-  options: { confirmReplace: boolean }
-): Promise<ApplyScheduleResult> {
-  if (placements.length === 0) {
-    throw new ExamServiceError("The proposal is empty — generate a timetable first", 400);
-  }
-
-  return db.transaction(async (tx) => {
-    const [examBefore] = await tx
-      .select()
-      .from(exams)
-      .where(eq(exams.id, examId))
-      .for("update");
-
-    if (!examBefore) {
-      throw new ExamServiceError("Exam not found", 404);
-    }
-    if (examBefore.status === "cancelled" || examBefore.status === "completed") {
-      throw new ExamServiceError(
-        examBefore.status === "cancelled"
-          ? "A cancelled exam cannot be scheduled"
-          : "A completed exam's timetable can no longer change",
-        409
-      );
-    }
-
-    const replacedExisting = examBefore.status === "scheduled";
-    if (replacedExisting && !options.confirmReplace) {
-      throw new ExamServiceError(
-        "This exam already has an applied timetable. Tick the confirmation to replace it — participants will be notified of the change.",
-        409
-      );
-    }
-
-    // Fresh snapshot + full re-validation against current state.
-    const snapshot = await buildSchedulingContext(examId, tx);
-
-    if (snapshot.context.sessions.length === 0) {
-      throw new ExamServiceError(
-        "This exam has no sessions to schedule",
-        409
-      );
-    }
-
-    const issues = validateTimetable(snapshot.context, placements);
-    if (issues.length > 0) {
-      throw new ExamServiceError(
-        issues[0].message,
-        409,
-        issues
-      );
-    }
-
-    const lockedIds = new Set(
-      snapshot.context.locked
-        .filter((lock) => !lock.external)
-        .map((lock) => lock.sessionId)
-    );
-    const proposedIds = new Set(placements.map((placement) => placement.sessionId));
-
-    let applied = 0;
-    let reset = 0;
-
-    for (const placement of placements) {
-      if (lockedIds.has(placement.sessionId)) continue; // already pinned
-      const row = snapshot.sessionRows.find(
-        (item) => item.id === placement.sessionId
-      );
-      if (!row) continue;
-
-      await tx
-        .update(examSessions)
-        .set({
-          date: placement.date,
-          startTime: formatTime(minutesToTime(placement.startMin)),
-          endTime: formatTime(minutesToTime(placement.endMin)),
-          roomId: placement.roomId,
-          invigilatorId: placement.invigilatorId,
-          status: "scheduled",
-          updatedAt: new Date(),
-        })
-        .where(eq(examSessions.id, placement.sessionId));
-
-      applied += 1;
-    }
-
-    // Previously scheduled sessions absent from the proposal go back to
-    // unscheduled (e.g. the roster/window changed between generate and
-    // apply) — the timetable in the DB always matches the applied proposal.
-    for (const row of snapshot.sessionRows) {
-      if (proposedIds.has(row.id) || lockedIds.has(row.id)) continue;
-      if (row.status !== "scheduled") continue;
-
-      await tx
-        .update(examSessions)
-        .set({
-          date: null,
-          startTime: null,
-          endTime: null,
-          roomId: null,
-          invigilatorId: null,
-          status: "unscheduled",
-          updatedAt: new Date(),
-        })
-        .where(eq(examSessions.id, row.id));
-
-      reset += 1;
-    }
-
-    const [examAfter] = await tx
-      .update(exams)
-      .set({ status: "scheduled", updatedAt: new Date() })
-      .where(eq(exams.id, examId))
-      .returning();
-
-    // Notification recipients: all admins + staff accounts of the
-    // participating classes' teachers (best-effort send happens in the
-    // route after commit, expenses-module pattern).
-    const adminUsers = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.role, "admin"));
-
-    const teacherIds = Object.values(snapshot.roster.classTeachers).filter(
-      (id): id is string => Boolean(id)
-    );
-
-    const teacherUsers =
-      teacherIds.length > 0
-        ? await tx
-            .select({ id: users.id })
-            .from(users)
-            .where(inArray(users.teacherId, teacherIds))
-        : [];
-
-    const notifyUserIds = Array.from(
-      new Set([...adminUsers.map((user) => user.id), ...teacherUsers.map((user) => user.id)])
-    );
-
-    return {
-      applied,
-      reset,
-      locked: lockedIds.size,
-      replacedExisting,
-      examStatus: examAfter?.status ?? "scheduled",
-      notifyUserIds,
-    };
-  });
+  return { context, sessionRows };
 }
 
 /* ── Marks & results (plan §11) ────────────────────────────────────────── */

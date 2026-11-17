@@ -28,7 +28,6 @@ import { ExamCancelDialog } from "@/components/exams/exam-cancel-dialog";
 import { ExamStatusBadge } from "@/components/exams/exam-status-badge";
 import { ExamSessionsTab } from "@/components/exams/exam-sessions-tab";
 import { ExamParticipantsTab } from "@/components/exams/exam-participants-tab";
-import { ExamSchedulingTab } from "@/components/exams/exam-scheduling-tab";
 import { ExamMarksTab } from "@/components/exams/exam-marks-tab";
 import { ExamResultsTab } from "@/components/exams/exam-results-tab";
 import {
@@ -250,12 +249,11 @@ export function ExamDetailClient() {
         </Card>
       )}
 
-      {/* Sessions, participants, scheduling, marks, and results tabs */}
+      {/* Sessions, participants, marks, and results tabs */}
       <Tabs defaultValue="sessions">
         <TabsList>
           <TabsTrigger value="sessions">Sessions</TabsTrigger>
           <TabsTrigger value="participants">Participants</TabsTrigger>
-          <TabsTrigger value="scheduling">Scheduling</TabsTrigger>
           <TabsTrigger value="marks">Marks</TabsTrigger>
           <TabsTrigger value="results">Results</TabsTrigger>
         </TabsList>
@@ -264,9 +262,6 @@ export function ExamDetailClient() {
         </TabsContent>
         <TabsContent value="participants" className="mt-4">
           <ExamParticipantsTab exam={exam} />
-        </TabsContent>
-        <TabsContent value="scheduling" className="mt-4">
-          <ExamSchedulingTab exam={exam} />
         </TabsContent>
         <TabsContent value="marks" className="mt-4">
           <ExamMarksTab exam={exam} />

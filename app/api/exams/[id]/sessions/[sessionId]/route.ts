@@ -212,6 +212,19 @@ export async function PATCH(
       throw error;
     }
 
+    // Session status follows placed-ness: a fully placed paper (date +
+    // start + end) is scheduled, an unplaced one is unscheduled. Never
+    // touch completed/cancelled — those are set by marks and cancellation.
+    const fullyPlaced = Boolean(
+      effective.date && effective.startTime && effective.endTime
+    );
+    const nextStatus =
+      existing.status === "completed" || existing.status === "cancelled"
+        ? existing.status
+        : fullyPlaced
+          ? "scheduled"
+          : "unscheduled";
+
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(examSessions)
@@ -236,6 +249,7 @@ export async function PATCH(
             ? { maxMarks: data.maxMarks ?? null }
             : {}),
           ...(data.notes !== undefined ? { notes: data.notes || null } : {}),
+          status: nextStatus,
           updatedAt: new Date(),
         })
         .where(eq(examSessions.id, sessionId))

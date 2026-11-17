@@ -114,7 +114,7 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
           <EmptyState
             icon={CalendarPlus}
             title="No exam sessions yet"
-            description="Sessions are the exam's papers (e.g. Grammar, Reading). Add them here, then generate the conflict-free timetable from the Scheduling tab."
+            description="Sessions are the exam's papers (e.g. Grammar, Reading). Add them here, then set each paper's date, time and room — every placement is conflict-checked."
             action={
               canManage ? (
                 <Button
