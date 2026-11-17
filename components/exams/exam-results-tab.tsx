@@ -193,7 +193,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
           <CardDescription>
             {published
               ? `Published ${formatIsoDate(exam.resultsPublishedAt!)} — corrections below are audited with a reason.`
-              : "Publishgin stamps the exam as completed."}
+              : "Publishing stamps the exam as completed."}
           </CardDescription>
         </div>
         {!published && (
@@ -213,7 +213,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
             <ShieldBan className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <p>
               {exam.status === "draft" || exam.status === "scheduled"
-                ? "Move the exam to Ongoing (or Completed) before publishing results."
+                ? "Move the exam to Ongoing (or Completed) from the header's status action before publishing results."
                 : exam.status === "cancelled"
                   ? "A cancelled exam can never publish results."
                   : "Add at least one session (paper) before publishing."}

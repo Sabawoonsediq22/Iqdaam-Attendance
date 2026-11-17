@@ -10,13 +10,16 @@ import {
   normalizeExamSessionBody,
   teachers,
   updateExamSessionSchema,
+  users,
 } from "@/lib/schema";
 import { and, count, eq, getTableColumns } from "drizzle-orm";
 import { isUniqueViolation } from "@/lib/pg-errors";
 import {
   ExamServiceError,
+  advanceExamStatusAfterPlacement,
   validateSessionPlacement,
 } from "@/lib/exams/service";
+import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -46,6 +49,7 @@ export async function PATCH(
     const [exam] = await db
       .select({
         id: exams.id,
+        title: exams.title,
         startDate: exams.startDate,
         endDate: exams.endDate,
         status: exams.status,
@@ -257,6 +261,43 @@ export async function PATCH(
 
       return row;
     });
+
+    // Plan §3.3: when this update fully places the session (date + start +
+    // end), a draft exam's timetable is defined — move it to scheduled
+    // (auto, best-effort notification).
+    if (exam.status === "draft" && nextStatus === "scheduled") {
+      try {
+        const advanced = await advanceExamStatusAfterPlacement(id);
+        if (advanced) {
+          const [placedCount] = await db
+            .select({ total: count(examSessions.id) })
+            .from(examSessions)
+            .where(eq(examSessions.examId, id));
+          const adminUsers = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "admin"));
+          if (adminUsers.length > 0) {
+            await createNotification(
+              {
+                ...notificationTemplates.examScheduled(
+                  exam.title,
+                  placedCount?.total ?? 1,
+                  session.user.name
+                ),
+                entityId: id,
+              },
+              adminUsers.map((user) => user.id)
+            );
+          }
+        }
+      } catch (error) {
+        console.error(
+          "Failed to advance the exam status after placement:",
+          error
+        );
+      }
+    }
 
     const [joined] = await db
       .select({

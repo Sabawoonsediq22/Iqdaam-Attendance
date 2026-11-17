@@ -9,13 +9,16 @@ import {
   insertExamSessionSchema,
   normalizeExamSessionBody,
   teachers,
+  users,
 } from "@/lib/schema";
 import { and, asc, count, eq, getTableColumns } from "drizzle-orm";
 import { isUniqueViolation } from "@/lib/pg-errors";
 import {
   ExamServiceError,
+  advanceExamStatusAfterPlacement,
   validateSessionPlacement,
 } from "@/lib/exams/service";
+import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -213,6 +216,37 @@ export async function POST(
       .leftJoin(examRooms, eq(examSessions.roomId, examRooms.id))
       .leftJoin(teachers, eq(examSessions.invigilatorId, teachers.id))
       .where(eq(examSessions.id, created.id));
+
+    // Plan §3.3: the first fully-placed session publishes the v1 timetable —
+    // a draft exam moves to scheduled (auto, best-effort notification).
+    try {
+      const advanced = await advanceExamStatusAfterPlacement(id);
+      if (advanced && exam.status === "draft") {
+        const [placedCount] = await db
+          .select({ total: count(examSessions.id) })
+          .from(examSessions)
+          .where(eq(examSessions.examId, id));
+        const adminUsers = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.role, "admin"));
+        if (adminUsers.length > 0) {
+          await createNotification(
+            {
+              ...notificationTemplates.examScheduled(
+                exam.title,
+                placedCount?.total ?? 1,
+                session.user.name
+              ),
+              entityId: id,
+            },
+            adminUsers.map((user) => user.id)
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Failed to advance the exam status after placement:", error);
+    }
 
     return NextResponse.json(joined ?? created, { status: 201 });
   } catch (error) {

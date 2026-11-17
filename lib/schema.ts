@@ -1704,6 +1704,14 @@ export const cancelExamSchema = z.object({
 });
 
 /**
+ * The manual lifecycle endpoint (plan §3.3) accepts only forward statuses;
+ * the transition legality itself is enforced by the service layer.
+ */
+export const updateExamStatusSchema = z.object({
+  status: z.enum(["scheduled", "ongoing", "completed"]),
+});
+
+/**
  * Base session schema without the cross-field refinement (see examBaseSchema).
  */
 const examSessionBaseSchema = createInsertSchema(examSessions, {

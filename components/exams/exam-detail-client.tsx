@@ -8,11 +8,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   AlertTriangle,
   ArrowLeft,
+  CalendarCheck,
   CalendarDays,
+  CheckCircle2,
+  ChevronDown,
   ClipboardList,
+  Loader2,
   Pencil,
+  Play,
   Timer,
   Trash2,
   UserCheck,
@@ -40,6 +51,19 @@ import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import type { GradeBand } from "@/lib/schema";
 
+/** One forward lifecycle action (plan §3.3) offered on the exam header. */
+const STATUS_ACTIONS: Record<
+  string,
+  { status: "scheduled" | "ongoing" | "completed"; label: string; icon: typeof Play }[]
+> = {
+  draft: [
+    { status: "scheduled", label: "Move to Scheduled", icon: CalendarCheck },
+    { status: "ongoing", label: "Start Exam", icon: Play },
+  ],
+  scheduled: [{ status: "ongoing", label: "Start Exam", icon: Play }],
+  ongoing: [{ status: "completed", label: "Mark Completed", icon: CheckCircle2 }],
+};
+
 /**
  * Exam detail shell (Phase 1): exam header information, status lifecycle
  * actions (edit / cancel / delete-draft), and the session list. Session
@@ -54,6 +78,7 @@ export function ExamDetailClient() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
 
   const { data: exam, isLoading, error } = useExamDetail(examId ?? null);
   const invalidateExamData = useInvalidateExamData();
@@ -74,6 +99,27 @@ export function ExamDetailClient() {
     } catch (error) {
       toast.error(humanizeError(error));
       setDeleting(false);
+    }
+  };
+
+  const handleAdvanceStatus = async (nextStatus: string, label: string) => {
+    setAdvancing(true);
+    try {
+      const res = await fetch(`/api/exams/${examId}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) {
+        const result = await res.json();
+        throw new ApiError(result.error || "Failed to update the exam status");
+      }
+      toast.success(`${label} — "${exam?.title}"`);
+      invalidateExamData();
+    } catch (error) {
+      toast.error(humanizeError(error));
+    } finally {
+      setAdvancing(false);
     }
   };
 
@@ -109,6 +155,8 @@ export function ExamDetailClient() {
   const canDelete = exam.status === "draft" && exam.sessionCount === 0;
   const canCancel =
     exam.status !== "cancelled" && exam.status !== "completed" && !exam.resultsPublishedAt;
+  const statusActions = STATUS_ACTIONS[exam.status] ?? [];
+  const PrimaryStatusIcon = statusActions[0]?.icon;
 
   return (
     <div className="flex flex-col gap-4" data-testid="exam-detail-page">
@@ -134,6 +182,34 @@ export function ExamDetailClient() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {statusActions.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={advancing}>
+                  {advancing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    PrimaryStatusIcon && <PrimaryStatusIcon className="h-4 w-4" />
+                  )}
+                  {statusActions[0].label}
+                  <ChevronDown className="h-4 w-4 opacity-50" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {statusActions.map((action) => (
+                  <DropdownMenuItem
+                    key={action.status}
+                    onClick={() =>
+                      handleAdvanceStatus(action.status, action.label)
+                    }
+                  >
+                    <action.icon className="h-4 w-4" />
+                    {action.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button
             variant="outline"
             onClick={() => setFormOpen(true)}

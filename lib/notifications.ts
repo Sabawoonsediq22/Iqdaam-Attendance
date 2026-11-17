@@ -479,6 +479,21 @@ export const notificationTemplates = {
     action: "scheduled",
   }),
 
+  examStatusChanged: (
+    examTitle: string,
+    nextStatus: string,
+    actorName: string
+  ) => ({
+    title: "Exam Status Changed",
+    message: `**${actorName}** moved "${examTitle}" to ${
+      nextStatus.charAt(0).toUpperCase() + nextStatus.slice(1)
+    }.`,
+    type: "info" as const,
+    entityType: "exam" as const,
+    actorName,
+    action: "updated",
+  }),
+
   examResultsPublished: (examTitle: string, actorName: string) => ({
     title: "Exam Results Published",
     message: `Results for "${examTitle}" have been published by **${actorName}**.`,

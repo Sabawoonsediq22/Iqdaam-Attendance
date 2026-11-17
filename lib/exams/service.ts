@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   classes,
@@ -1296,12 +1296,185 @@ export async function publishExamResults(
 
     const notifyUserIds = await examNotifyUserIds(tx, examId);
 
-    return {
+  return {
       published: includedStudentIds.length,
       withheld,
       notifyUserIds,
     };
   });
+}
+
+/* ── Exam lifecycle status machine (plan §3.3) ────────────────────────────── */
+
+/** The manual status endpoint accepts only these forward statuses. */
+export type ManualExamStatus = "scheduled" | "ongoing" | "completed";
+
+/**
+ * Forward transitions an admin may trigger explicitly. `completed` normally
+ * arrives via results publication (which also stamps it); the map keeps the
+ * manual path inside the same machine and never regresses a status.
+ */
+const EXAM_STATUS_TRANSITIONS: Record<string, ManualExamStatus[]> = {
+  draft: ["scheduled", "ongoing"],
+  scheduled: ["ongoing", "completed"],
+  ongoing: ["completed"],
+  completed: [],
+  cancelled: [],
+};
+
+/**
+ * The admin's explicit lifecycle action (plan §3.3): move the exam one step
+ * forward — Scheduled (timetable defined), Ongoing (exam under way), or
+ * Completed (sessions finished; marks entry stays open until publication).
+ * Returns the updated exam row for the response.
+ */
+export async function setExamStatus(
+  examId: string,
+  nextStatus: ManualExamStatus
+): Promise<{ id: string; title: string; status: string }> {
+  return db.transaction(async (tx) => {
+    const [exam] = await tx
+      .select({
+        id: exams.id,
+        title: exams.title,
+        status: exams.status,
+        resultsPublishedAt: exams.resultsPublishedAt,
+      })
+      .from(exams)
+      .where(eq(exams.id, examId))
+      .for("update");
+
+    if (!exam) throw new ExamServiceError("Exam not found", 404);
+    if (exam.status === "cancelled") {
+      throw new ExamServiceError(
+        "A cancelled exam cannot change status",
+        409
+      );
+    }
+    if (exam.resultsPublishedAt) {
+      throw new ExamServiceError(
+        "Results are already published — the exam status can no longer change",
+        409
+      );
+    }
+    if (exam.status === nextStatus) {
+      throw new ExamServiceError(
+        `The exam is already ${nextStatus}`,
+        409
+      );
+    }
+
+    const allowed = EXAM_STATUS_TRANSITIONS[exam.status] ?? [];
+    if (!allowed.includes(nextStatus)) {
+      throw new ExamServiceError(
+        `The exam cannot move from ${exam.status} to ${nextStatus}`,
+        409
+      );
+    }
+
+    // "Sessions defined" precondition for entering `scheduled` (plan §3.3).
+    if (nextStatus === "scheduled") {
+      const [placed] = await tx
+        .select({ total: count() })
+        .from(examSessions)
+        .where(eq(examSessions.examId, examId));
+      if ((placed?.total ?? 0) === 0) {
+        throw new ExamServiceError(
+          "Add at least one session (paper) before scheduling the exam",
+          409
+        );
+      }
+    }
+
+    const [updated] = await tx
+      .update(exams)
+      .set({ status: nextStatus, updatedAt: new Date() })
+      .where(eq(exams.id, examId))
+      .returning({
+        id: exams.id,
+        title: exams.title,
+        status: exams.status,
+      });
+
+    return updated;
+  });
+}
+
+/**
+ * Plan §3.3's first automatic step: the exam leaves `draft` once its
+ * timetable is defined — in v1 that is the first fully-placed session
+ * (date + start + end, the same rule that flips a session to `scheduled`).
+ * Idempotent; called by the session create/update routes after they persist.
+ * Returns true when the exam actually moved (the caller then notifies).
+ */
+export async function advanceExamStatusAfterPlacement(
+  examId: string
+): Promise<boolean> {
+  const [exam] = await db
+    .select({ status: exams.status })
+    .from(exams)
+    .where(eq(exams.id, examId));
+  if (!exam || exam.status !== "draft") return false;
+
+  const [placed] = await db
+    .select({ total: count() })
+    .from(examSessions)
+    .where(
+      and(
+        eq(examSessions.examId, examId),
+        isNotNull(examSessions.date),
+        isNotNull(examSessions.startTime),
+        isNotNull(examSessions.endTime)
+      )
+    );
+  if ((placed?.total ?? 0) === 0) return false;
+
+  const rows = await db
+    .update(exams)
+    .set({ status: "scheduled", updatedAt: new Date() })
+    .where(and(eq(exams.id, examId), eq(exams.status, "draft")))
+    .returning({ id: exams.id });
+
+  return rows.length > 0;
+}
+
+/**
+ * Plan §3.3's second automatic step ("exam date reached"): a `scheduled`
+ * exam whose first session's date has arrived moves to `ongoing`. Idempotent
+ * and race-safe (the update re-checks the current status); called lazily on
+ * exam reads so no cron is needed. Returns the new status when it advanced.
+ */
+export async function autoAdvanceExamStatus(
+  examId: string
+): Promise<ManualExamStatus | null> {
+  const [exam] = await db
+    .select({ status: exams.status, startDate: exams.startDate })
+    .from(exams)
+    .where(eq(exams.id, examId));
+  if (!exam || exam.status !== "scheduled") return null;
+
+  // The earliest placed session date; an exam with no placed sessions yet
+  // falls back to its window start (the timetable may still be in flux).
+  const [firstSession] = await db
+    .select({ date: examSessions.date })
+    .from(examSessions)
+    .where(
+      and(eq(examSessions.examId, examId), isNotNull(examSessions.date))
+    )
+    .orderBy(asc(examSessions.date))
+    .limit(1);
+  const startDate = firstSession?.date ?? exam.startDate;
+
+  // ISO `YYYY-MM-DD` compares lexicographically (lib/dates.ts rule).
+  if (!startDate || startDate > todayIsoDate()) return null;
+
+  const rows = await db
+    .update(exams)
+    .set({ status: "ongoing", updatedAt: new Date() })
+    .where(and(eq(exams.id, examId), eq(exams.status, "scheduled")))
+    .returning({ id: exams.id });
+
+  return rows.length > 0 ? "ongoing" : null;
 }
 
 /**

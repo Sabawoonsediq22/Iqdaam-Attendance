@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { autoAdvanceExamStatus } from "@/lib/exams/service";
 
 const creator = alias(users, "exam_creator");
 
@@ -48,6 +49,15 @@ export async function GET(
 
     const { params } = context;
     const { id } = await params;
+
+    // Plan §3.3: a scheduled exam whose date has arrived is automatically
+    // under way — advance it to ongoing before reading (best-effort; a
+    // failure must never break the read).
+    try {
+      await autoAdvanceExamStatus(id);
+    } catch (error) {
+      console.error("Failed to auto-advance the exam status:", error);
+    }
 
     const [exam] = await db
       .select({
