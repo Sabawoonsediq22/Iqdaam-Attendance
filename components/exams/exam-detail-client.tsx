@@ -181,18 +181,24 @@ export function ExamDetailClient() {
             {exam.term && <Badge variant="secondary">{exam.term}</Badge>}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
           {statusActions.length > 0 && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" disabled={advancing}>
-                  {advancing ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    PrimaryStatusIcon && <PrimaryStatusIcon className="h-4 w-4" />
-                  )}
-                  {statusActions[0].label}
-                  <ChevronDown className="h-4 w-4 opacity-50" />
+                <Button
+                  variant="outline"
+                  disabled={advancing}
+                  className="w-full justify-between sm:w-auto sm:justify-start"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {advancing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      PrimaryStatusIcon && <PrimaryStatusIcon className="h-4 w-4" />
+                    )}
+                    {statusActions[0].label}
+                  </span>
+                  <ChevronDown className="h-4 w-4 opacity-50 sm:hidden" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -212,6 +218,7 @@ export function ExamDetailClient() {
           )}
           <Button
             variant="outline"
+            className="w-full sm:w-auto"
             onClick={() => setFormOpen(true)}
             disabled={exam.status === "cancelled"}
             data-testid="button-edit-exam"
@@ -220,7 +227,11 @@ export function ExamDetailClient() {
             Edit
           </Button>
           {canCancel && (
-            <Button variant="outline" onClick={() => setCancelOpen(true)}>
+            <Button
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setCancelOpen(true)}
+            >
               <XCircle className="h-4 w-4" />
               Cancel Exam
             </Button>
@@ -228,6 +239,7 @@ export function ExamDetailClient() {
           {canDelete && (
             <Button
               variant="destructive"
+              className="w-full sm:w-auto"
               onClick={() => setDeleteOpen(true)}
               data-testid="button-delete-exam"
             >
@@ -327,11 +339,19 @@ export function ExamDetailClient() {
 
       {/* Sessions, participants, marks, and results tabs */}
       <Tabs defaultValue="sessions">
-        <TabsList>
-          <TabsTrigger value="sessions">Sessions</TabsTrigger>
-          <TabsTrigger value="participants">Participants</TabsTrigger>
-          <TabsTrigger value="marks">Marks</TabsTrigger>
-          <TabsTrigger value="results">Results</TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-4 sm:inline-flex sm:h-10 sm:w-auto">
+          <TabsTrigger value="sessions" className="h-auto min-w-0 px-1 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm">
+            Sessions
+          </TabsTrigger>
+          <TabsTrigger value="participants" className="h-auto min-w-0 px-1 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm">
+            Participants
+          </TabsTrigger>
+          <TabsTrigger value="marks" className="h-auto min-w-0 px-1 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm">
+            Marks
+          </TabsTrigger>
+          <TabsTrigger value="results" className="h-auto min-w-0 px-1 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm">
+            Results
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="sessions" className="mt-4">
           <ExamSessionsTab exam={exam} />

@@ -184,8 +184,8 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-        <div className="space-y-1">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+        <div className="min-w-0 space-y-1">
           <CardTitle className="flex items-center gap-2 text-base">
             <Award className="h-4 w-4" />
             Results
@@ -197,13 +197,18 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
           </CardDescription>
         </div>
         {!published && (
-          <Button onClick={handlePublish} disabled={!canPublish || publishing}>
+          <Button
+            className="ml-auto"
+            onClick={handlePublish}
+            disabled={!canPublish || publishing}
+          >
             {publishing ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <Upload className="h-4 w-4" />
             )}
             <span className="hidden sm:block">Publish Results</span>
+            <span className="sm:hidden">Publish</span>
           </Button>
         )}
       </CardHeader>
@@ -247,8 +252,72 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
             }
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
-            <Table>
+          <>
+            {/* Mobile: compact result cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {results.map((result) => {
+                const withheld = isWithheld(result);
+                return (
+                  <div
+                    key={result.studentId}
+                    className="rounded-lg border p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">
+                          {result.studentName}
+                        </p>
+                        {result.studentCode && (
+                          <p className="text-xs text-muted-foreground">
+                            {result.studentCode}
+                          </p>
+                        )}
+                      </div>
+                      {withheld ? (
+                        <Badge variant="secondary">Withheld</Badge>
+                      ) : result.passed ? (
+                        <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Passed
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive">Failed</Badge>
+                      )}
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                      <dt className="text-muted-foreground">Obtained</dt>
+                      <dd>
+                        {withheld
+                          ? "—"
+                          : `${result.obtained} / ${result.totalSessions} papers`}
+                      </dd>
+                      <dt className="text-muted-foreground">Percent</dt>
+                      <dd>{withheld ? "—" : `${result.percent}%`}</dd>
+                      <dt className="text-muted-foreground">Grade</dt>
+                      <dd>{result.grade ?? "—"}</dd>
+                      <dt className="text-muted-foreground">Missed</dt>
+                      <dd>
+                        {result.absentSessions}/{result.totalSessions}
+                      </dd>
+                    </dl>
+                    <div className="mt-3 flex justify-end border-t pt-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void openCorrection(result)}
+                      >
+                        <PenLine className="h-4 w-4" />
+                        Correct
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* md+: full table */}
+            <div className="hidden overflow-x-auto rounded-lg border md:block">
+              <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Student</TableHead>
@@ -320,7 +389,8 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
                 })}
               </TableBody>
             </Table>
-          </div>
+            </div>
+          </>
         )}
       </CardContent>
 
@@ -429,7 +499,7 @@ function CorrectionDialog({
       description={`Current: ${student.obtained} (${student.percent}%)${student.grade ? ` · grade ${student.grade}` : ""}. Changes are audited with the reason you enter.`}
       contentClassName="sm:max-w-2xl"
       footer={
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
           <Button variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
@@ -453,8 +523,8 @@ function CorrectionDialog({
             rows={2}
           />
         </div>
-        <div className="overflow-hidden rounded-md border">
-          <Table>
+        <div className="overflow-x-auto rounded-md border">
+          <Table className="min-w-[420px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Session</TableHead>

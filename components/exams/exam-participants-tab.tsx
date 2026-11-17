@@ -133,7 +133,7 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
         <CardTitle className="text-base">
           Participants{" "}
           <span className="text-sm font-normal text-muted-foreground">
@@ -142,7 +142,7 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
           </span>
         </CardTitle>
         {canManage && (
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -188,8 +188,132 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
             }
           />
         ) : (
-          <div className="rounded-lg border">
-            <Table>
+          <>
+            {/* Mobile: compact cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {participants.map((participant) => (
+                <div key={participant.id} className="rounded-lg border p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">
+                        {participant.studentName}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {participant.studentCode ??
+                          participant.studentId.slice(0, 8)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      <RosterStatusBadge status={participant.status} />
+                      <Badge
+                        variant={
+                          participant.source === "auto"
+                            ? "outline"
+                            : "secondary"
+                        }
+                      >
+                        {participant.source === "manual"
+                          ? "Manual"
+                          : participant.source === "class"
+                            ? "Class"
+                            : "Enrollment"}
+                      </Badge>
+                    </div>
+                  </div>
+                  {participant.classNames.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {participant.classNames.map((className) => (
+                        <Badge
+                          key={className}
+                          variant="outline"
+                          className="max-w-full"
+                        >
+                          <span className="truncate">{className}</span>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {participant.note && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {participant.note}
+                    </p>
+                  )}
+                  {canManage && (
+                    <div className="mt-3 flex items-center justify-end gap-1 border-t pt-2">
+                      {participant.status !== "included" && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Include ${participant.studentName}`}
+                          title="Include again"
+                          disabled={busyId === participant.id}
+                          onClick={() =>
+                            handleStatus(participant, "included", null)
+                          }
+                        >
+                          <ShieldCheck className="h-4 w-4 text-success" />
+                        </Button>
+                      )}
+                      {participant.status !== "excluded" && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Exclude ${participant.studentName}`}
+                          title="Exclude (requires a reason)"
+                          disabled={busyId === participant.id}
+                          onClick={() =>
+                            setNoteTarget({
+                              participant,
+                              status: "excluded",
+                            })
+                          }
+                        >
+                          <ShieldBan className="h-4 w-4 text-destructive" />
+                        </Button>
+                      )}
+                      {participant.status !== "exempt" && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Exempt ${participant.studentName}`}
+                          title="Exempt (requires a reason)"
+                          disabled={busyId === participant.id}
+                          onClick={() =>
+                            setNoteTarget({
+                              participant,
+                              status: "exempt",
+                            })
+                          }
+                        >
+                          <ShieldCheck className="h-4 w-4 text-warning" />
+                        </Button>
+                      )}
+                      {(participant.source === "manual" ||
+                        participant.source === "class") && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Remove ${participant.studentName}`}
+                          title={
+                            participant.source === "class"
+                              ? "Remove class-added participant"
+                              : "Remove manually added participant"
+                          }
+                          disabled={busyId === participant.id}
+                          onClick={() => handleDelete(participant)}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* md+: full table */}
+            <div className="hidden overflow-x-auto rounded-lg border md:block">
+              <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Student</TableHead>
@@ -324,7 +448,8 @@ export function ExamParticipantsTab({ exam }: { exam: ExamDetail }) {
                 ))}
               </TableBody>
             </Table>
-          </div>
+            </div>
+          </>
         )}
       </CardContent>
 

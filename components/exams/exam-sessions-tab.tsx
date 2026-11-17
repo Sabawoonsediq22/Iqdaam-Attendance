@@ -88,7 +88,7 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
         <CardTitle className="text-base">
           Exam Sessions{" "}
           <span className="text-sm font-normal text-muted-foreground">
@@ -98,6 +98,7 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
         {canManage && (
           <Button
             size="sm"
+            className="ml-auto"
             onClick={() => {
               setEditingSession(null);
               setFormOpen(true);
@@ -130,8 +131,110 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
             }
           />
         ) : (
-          <div className="rounded-lg border">
-            <Table>
+          <>
+            {/* Mobile: compact cards */}
+            <div className="flex flex-col gap-3 md:hidden">
+              {exam.sessions.map((session) => (
+                <div key={session.id} className="rounded-lg border p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 font-medium leading-snug">
+                      <span className="mr-1 text-muted-foreground">
+                        {session.sequence}.
+                      </span>
+                      {session.title}
+                      {session.maxMarks !== null && (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          Max {session.maxMarks} marks
+                        </span>
+                      )}
+                    </p>
+                    <Badge
+                      variant={
+                        session.status === "scheduled"
+                          ? "info"
+                          : session.status === "completed"
+                            ? "success"
+                            : session.status === "cancelled"
+                              ? "danger"
+                              : "secondary"
+                      }
+                    >
+                      {session.status.charAt(0).toUpperCase() +
+                        session.status.slice(1)}
+                    </Badge>
+                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+                    <dt className="text-muted-foreground">Date</dt>
+                    <dd className="text-right sm:text-left">
+                      {session.date ? formatIsoDate(session.date) : "—"}
+                    </dd>
+                    <dt className="text-muted-foreground">Time</dt>
+                    <dd>
+                      {session.startTime && session.endTime
+                        ? formatTimeRange(session.startTime, session.endTime)
+                        : "—"}
+                    </dd>
+                    <dt className="text-muted-foreground">Duration</dt>
+                    <dd>{formatDuration(session.durationMinutes)}</dd>
+                    <dt className="text-muted-foreground">Room</dt>
+                    <dd className="truncate">{session.room ?? "—"}</dd>
+                    <dt className="text-muted-foreground">Invigilator</dt>
+                    <dd className="truncate">{session.invigilator ?? "—"}</dd>
+                  </dl>
+                  {canManage && (
+                    <div className="mt-3 flex items-center justify-end gap-1 border-t pt-2">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Edit ${session.title}`}
+                        disabled={session.status === "cancelled"}
+                        onClick={() => {
+                          setEditingSession(session);
+                          setFormOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Cancel ${session.title}`}
+                        disabled={
+                          session.status === "cancelled" ||
+                          busyId === session.id
+                        }
+                        title={
+                          session.status === "cancelled"
+                            ? "Already cancelled"
+                            : "Cancel session (keeps any marks history)"
+                        }
+                        onClick={() => handleCancel(session)}
+                      >
+                        {busyId === session.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <XCircle className="h-4 w-4 text-warning" />
+                        )}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Delete ${session.title}`}
+                        disabled={session.status === "cancelled"}
+                        title="Delete session"
+                        onClick={() => setDeleteTarget(session)}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* md+: full table */}
+            <div className="hidden overflow-x-auto rounded-lg border md:block">
+              <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10">#</TableHead>
@@ -254,7 +357,8 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
                 ))}
               </TableBody>
             </Table>
-          </div>
+            </div>
+          </>
         )}
       </CardContent>
 

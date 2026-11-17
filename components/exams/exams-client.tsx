@@ -149,7 +149,7 @@ export function ExamsClient() {
       <PageHeader
         description="Create exams, build exam papers, and generate conflict-free timetables."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             <Button
               variant="outline"
               onClick={() => setSetupOpen(true)}
@@ -179,12 +179,12 @@ export function ExamsClient() {
           onChange={(value) => updateFilter("search", value)}
           placeholder="Search exams or terms..."
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <Select
             value={programId}
             onValueChange={(value) => updateFilter("programId", value)}
           >
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-full sm:w-44">
               <SelectValue placeholder="Program" />
             </SelectTrigger>
             <SelectContent>
@@ -200,7 +200,7 @@ export function ExamsClient() {
             value={examTypeId}
             onValueChange={(value) => updateFilter("examTypeId", value)}
           >
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-full sm:w-40">
               <SelectValue placeholder="Type" />
             </SelectTrigger>
             <SelectContent>
@@ -216,7 +216,7 @@ export function ExamsClient() {
             value={status}
             onValueChange={(value) => updateFilter("status", value)}
           >
-            <SelectTrigger className="w-36">
+            <SelectTrigger className="w-full sm:w-36">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>
@@ -229,7 +229,7 @@ export function ExamsClient() {
             </SelectContent>
           </Select>
           <Select value={sortValue} onValueChange={setSortValue}>
-            <SelectTrigger className="w-52">
+            <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-52">
               <SelectValue placeholder="Sort" />
             </SelectTrigger>
             <SelectContent>
@@ -306,8 +306,114 @@ export function ExamsClient() {
           />
         )
       ) : (
-        <div className="rounded-xl border border-card-border bg-card">
-          <Table>
+        <div className="flex flex-col gap-3" data-testid="exams-list">
+          {/* Mobile: compact cards */}
+          <div className="flex flex-col gap-3 sm:hidden">
+            {exams.map((exam) => (
+              <div
+                key={exam.id}
+                className="rounded-xl border bg-card p-4"
+                data-testid={`exam-card-${exam.id}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <Link
+                    href={`/exams/${exam.id}?origin=/exams`}
+                    className="min-w-0 flex-1 font-medium leading-snug hover:underline"
+                    data-testid={`exam-card-title-${exam.id}`}
+                  >
+                    {exam.title}
+                  </Link>
+                  <ExamStatusBadge status={exam.status} />
+                </div>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                  <span>{exam.examType}</span>
+                  {exam.program && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="truncate">{exam.program}</span>
+                    </>
+                  )}
+                  {exam.term && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{exam.term}</span>
+                    </>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <CalendarRange className="h-3.5 w-3.5" />
+                    {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span>
+                    {exam.sessionCount} session
+                    {exam.sessionCount === 1 ? "" : "s"}
+                  </span>
+                  {exam.participantCount > 0 && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>{exam.participantCount} students</span>
+                    </>
+                  )}
+                </div>
+                <div className="mt-3 flex items-center justify-end gap-1 border-t pt-2">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    asChild
+                    aria-label={`View ${exam.title}`}
+                  >
+                    <Link href={`/exams/${exam.id}?origin=/exams`}>
+                      <Eye className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Edit ${exam.title}`}
+                    disabled={exam.status === "cancelled"}
+                    onClick={() => {
+                      setEditingExam({
+                        id: exam.id,
+                        title: exam.title,
+                        examTypeId: exam.examTypeId,
+                        programId: exam.programId,
+                        term: exam.term,
+                        description: exam.description,
+                        startDate: exam.startDate,
+                        endDate: exam.endDate,
+                        totalMarks: exam.totalMarks,
+                        passingMarks: exam.passingMarks,
+                        gradeBands: exam.gradeBands,
+                      });
+                      setFormOpen(true);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Delete ${exam.title}`}
+                    disabled={exam.status !== "draft"}
+                    title={
+                      exam.status !== "draft"
+                        ? "Only draft exams can be deleted — cancel instead"
+                        : "Delete exam"
+                    }
+                    onClick={() => setDeleteTarget(exam)}
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* sm+: full table */}
+          <div className="hidden rounded-xl border border-card-border bg-card sm:block">
+            <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Exam</TableHead>
@@ -424,13 +530,14 @@ export function ExamsClient() {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+            </Table>
+          </div>
         </div>
       )}
 
       {/* Pagination */}
       {data && data.total > 20 && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
             Showing {(data.page - 1) * 20 + 1}–
             {Math.min(data.page * 20, data.total)} of {data.total}

@@ -91,14 +91,14 @@ export function ExamMarksTab({ exam }: { exam: ExamDetail }) {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-        <div className="space-y-1">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+        <div className="min-w-0 space-y-1">
           <CardTitle className="text-base">Marks Entry</CardTitle>
           <CardDescription>
             One grid per paper.
           </CardDescription>
         </div>
-        <div className="w-30 sm:w-64">
+        <div className="ml-auto w-32 sm:w-64">
           <Select
             value={sessionId ?? undefined}
             onValueChange={(value) => setSessionId(value)}
@@ -284,8 +284,79 @@ function MarksGridEditor({
         )}
       </div>
 
-      <div className="overflow-x-auto rounded-lg border">
-        <Table>
+      {/* Mobile: one card per student */}
+      <div className="flex flex-col gap-3 md:hidden">
+        {drafts.map((row) => (
+          <div key={row.studentId} className="rounded-lg border p-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{row.studentName}</p>
+                {row.studentCode && (
+                  <p className="text-xs text-muted-foreground">
+                    {row.studentCode}
+                  </p>
+                )}
+              </div>
+              <Select
+                value={row.status}
+                onValueChange={(value) =>
+                  update(row.studentId, {
+                    status: value as MarkStatus,
+                    marks: value === "present" ? row.marks : "",
+                  })
+                }
+                disabled={published}
+              >
+                <SelectTrigger
+                  className="w-28 shrink-0"
+                  aria-label={`Status for ${row.studentName}`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUS_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <Input
+                type="number"
+                inputMode="decimal"
+                step="0.25"
+                min={0}
+                max={maxMarks}
+                value={row.marks}
+                disabled={published || row.status !== "present"}
+                onChange={(event) =>
+                  update(row.studentId, { marks: event.target.value })
+                }
+                aria-label={`Marks for ${row.studentName}`}
+              />
+              <span className="whitespace-nowrap text-xs text-muted-foreground">
+                / {maxMarks} marks
+              </span>
+            </div>
+            <Input
+              className="mt-2"
+              value={row.comment}
+              disabled={published}
+              placeholder="Optional note"
+              onChange={(event) =>
+                update(row.studentId, { comment: event.target.value })
+              }
+              aria-label={`Comment for ${row.studentName}`}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* md+: spreadsheet grid */}
+      <div className="hidden overflow-x-auto rounded-lg border md:block">
+        <Table className="min-w-[560px]">
           <TableHeader>
             <TableRow>
               <TableHead>Student</TableHead>
