@@ -180,6 +180,31 @@ export default function AddStudentModal({
             <div className="space-y-4">
             <FormField
               control={form.control}
+              name="avatar"
+              render={() => (
+                <FormItem>
+                  <div className="rounded-lg border bg-background p-3">
+                    <p className="mb-2 text-sm font-medium">
+                      Profile photo{" "}
+                      <span className="font-normal text-muted-foreground">
+                        (optional)
+                      </span>
+                    </p>
+                    <ImageUploader
+                      mode="deferred"
+                      subject="student"
+                      onCrop={(file) => {
+                        setCroppedImageFile(file);
+                        // Don't set the field value yet - we'll do it during submission
+                      }}
+                    />
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
               name="studentId"
               render={({ field }) => (
                 <FormItem>
@@ -409,26 +434,6 @@ export default function AddStudentModal({
                 )}
               />
             )}
-
-            <FormField
-              control={form.control}
-              name="avatar"
-              render={() => (
-                <FormItem>
-                  <FormLabel>Avatar Image (optional)</FormLabel>
-                  <FormControl>
-                    <ImageUploader
-                      mode="deferred"
-                      onCrop={(file) => {
-                        setCroppedImageFile(file);
-                        // Don't set the field value yet - we'll do it during submission
-                      }}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
 
             </div>
           </div>

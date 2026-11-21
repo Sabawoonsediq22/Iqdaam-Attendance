@@ -28,7 +28,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Edit } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Loader2, Edit, Info } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface EditStudentModalProps {
   student: Student | null;
@@ -45,6 +51,7 @@ export default function EditStudentModal({
 }: EditStudentModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [capturedFile, setCapturedFile] = useState<File | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
   const queryClient = useQueryClient();
 
   const form = useForm<InsertStudent>({
@@ -72,6 +79,7 @@ export default function EditStudentModal({
         phone: student.phone || "",
         avatar: student.avatar || "",
       });
+      setAvatarUrl(student.avatar || "");
       setCapturedFile(null); // Reset captured file when student changes
     }
   }, [student, form]);
@@ -81,7 +89,7 @@ export default function EditStudentModal({
 
     setIsSubmitting(true);
     try {
-      let avatarUrl = data.avatar;
+      let finalAvatarUrl = avatarUrl;
 
       // If there's an existing avatar and a new file is captured, delete the old one
       if (student.avatar && capturedFile) {
@@ -122,14 +130,14 @@ export default function EditStudentModal({
             throw new Error(error.error || "Failed to upload avatar");
           }
           const uploadData = await uploadResponse.json();
-          avatarUrl = uploadData.url;
+          finalAvatarUrl = uploadData.url;
         } catch (error) {
           console.error("Failed to upload new avatar:", error);
           throw new Error("Failed to upload avatar");
         }
       }
 
-      const updateData = { ...data, avatar: avatarUrl };
+      const updateData = { ...data, avatar: finalAvatarUrl };
 
       const response = await fetch(`/api/students/${student.id}`, {
         method: "PATCH",
@@ -185,163 +193,187 @@ export default function EditStudentModal({
     >
       {/* Edit form dialog: standard width scale (sm:max-w-xl) */}
       <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)}>
-        <div className="space-y-4 border bg-muted/30 p-4 rounded shadow">
-          <FormField
-            control={form.control}
-            name="studentId"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Student ID</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Will be assigned automatically when you save"
-                    {...field}
-                    value={field.value || ""}
-                    disabled
-                    aria-describedby="edit-student-id-help"
-                  />
-                </FormControl>
-                <p
-                  id="edit-student-id-help"
-                  className="text-xs text-muted-foreground"
-                >
-                  Assigned by the system in the format STU-XXXXXX — read-only
-                  and never changed.
-                </p>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Name *</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Enter student name"
-                    {...field}
-                    value={field.value || ""}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="fatherName"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Father&apos;s Name *</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Enter father's name"
-                    {...field}
-                    value={field.value || ""}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="gender"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Gender *</FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select gender" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    <SelectItem value="Male">Male</SelectItem>
-                    <SelectItem value="Female">Female</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="phone"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Phone (optional)</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Enter phone number"
-                    {...field}
-                    value={field.value || ""}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email (optional)</FormLabel>
-                <FormControl>
-                  <Input
-                    type="email"
-                    placeholder="Enter email"
-                    {...field}
-                    value={field.value || ""}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          <div className="border bg-muted/30 p-4 rounded shadow">
+            <div className="space-y-4">
+              <FormField
+                control={form.control}
+                name="avatar"
+                render={() => (
+                  <FormItem>
+                    <div className="rounded-lg border bg-background p-3">
+                      <p className="mb-2 text-sm font-medium">
+                        Profile photo{" "}
+                        <span className="font-normal text-muted-foreground">
+                          (optional)
+                        </span>
+                      </p>
+                      <ImageUploader
+                        mode="deferred"
+                        subject="student"
+                        onCrop={(file) => {
+                          setCapturedFile(file);
+                          // Don't set the field value yet - we'll do it during submission
+                        }}
+                      />
+                    </div>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="studentId"
+                render={({ field }) => (
+                  <FormItem>
+                    <div className="flex items-center gap-2">
+                      <FormLabel>Student ID</FormLabel>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <Info
+                            aria-label="About student ID"
+                            className="h-4 w-4 cursor-pointer text-muted-foreground"
+                          />
+                        </PopoverTrigger>
+                        <PopoverContent className="max-w-[200px] whitespace-normal sm:max-w-[300px]">
+                          <p>
+                            The student ID is generated by the system when the
+                            student is saved — unique, easy to read (e.g.,
+                            STU-4K7P2QX) and never edited afterwards.
+                          </p>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
 
-          <FormField
-            control={form.control}
-            name="avatar"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Avatar Image (optional)</FormLabel>
-                <FormControl>
-                  <ImageUploader
-                    mode="deferred"
-                    onCrop={(file) => {
-                      setCapturedFile(file);
-                      const blobUrl = file ? URL.createObjectURL(file) : "";
-                      field.onChange(blobUrl);
-                    }}
-                    onUpload={(url) => {
-                      field.onChange(url);
-                      if (!url) {
-                        setCapturedFile(null);
-                      }
-                    }}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+                    <FormControl>
+                      <Input
+                        placeholder="Assigned automatically when you save"
+                        {...field}
+                        value={field.value || ""}
+                        disabled
+                        aria-describedby="student-id-help"
+                      />
+                    </FormControl>
+                    <p id="student-id-help" className="text-xs text-muted-foreground">
+                      Created by the system in the format STU-XXXXXX — read-only
+                      here.
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Name *</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="Enter student name"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="fatherName"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Father&apos;s Name *</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="Enter father's name"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="gender"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Gender *</FormLabel>
+                    <Select
+                      onValueChange={field.onChange}
+                      value={field.value}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select gender" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="Male">Male</SelectItem>
+                        <SelectItem value="Female">Female</SelectItem>
+                        <SelectItem value="Other">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="phone"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Phone (optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        placeholder="Enter phone number"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email (optional)</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="email"
+                        placeholder="Enter email"
+                        {...field}
+                        value={field.value || ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+          </div>
+
           <DialogFooter className="border-t pt-4">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
               disabled={isSubmitting}
+              className="w-full sm:w-auto"
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto"
+            >
               {isSubmitting && <Loader2 className="animate-spin" />}
               {isSubmitting ? "Updating..." : "Update Student"}
             </Button>
