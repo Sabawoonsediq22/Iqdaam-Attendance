@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { cleanupOldNotifications } from "@/lib/cleanup";
 import { deactivateExpiredTeachers } from "@/lib/teachers";
+import { requireCronAuth } from "@/lib/cron-guard";
 
-// API route for Vercel Cron to cleanup old notifications
-export async function GET() {
+// API route for Vercel Cron to cleanup old notifications.
+// Destructive (deletes rows, deactivates teachers) — never anonymous.
+export async function GET(request: Request) {
+  const denied = await requireCronAuth(request);
+  if (denied) return denied;
+
   try {
     console.log("Running daily notification cleanup via Vercel Cron...");
     await cleanupOldNotifications();

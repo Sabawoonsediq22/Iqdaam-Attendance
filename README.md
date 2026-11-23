@@ -106,7 +106,19 @@ A modern, full-featured student attendance tracking system built with Next.js, T
    ```env
    DATABASE_URL=your_postgresql_connection_string
    UPLOADTHING_TOKEN=your_uploadthing_token
+   AUTH_SECRET=your_nextauth_secret
+   CRON_SECRET=your_cron_shared_secret
    ```
+
+   `CRON_SECRET` protects the `/api/cron/*` routes. Use a random string of
+   at least 16 characters — it must also be added as an environment variable
+   in your hosting provider (Vercel → Project Settings → Environment
+   Variables) **and the project redeployed**, because Vercel only attaches
+   `Authorization: Bearer <CRON_SECRET>` to scheduled runs when the variable
+   existed at build time. Without it the scheduled jobs are rejected with a
+   401 rather than running unauthenticated. Locally you can trigger the jobs
+   from the admin-only developer console (Ctrl+Shift+J) instead, which
+   authenticates with your login session.
 
 4. **Database Setup**
    ```bash

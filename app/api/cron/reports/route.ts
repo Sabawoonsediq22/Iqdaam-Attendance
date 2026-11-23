@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { processScheduledReports } from "@/app/api/reports/schedule/route";
+import { requireCronAuth } from "@/lib/cron-guard";
 
-// API route for Vercel Cron to process scheduled reports
-export async function GET() {
+// API route for Vercel Cron to process scheduled reports.
+// Sends real emails, so it is never anonymous: CRON_SECRET bearer or admin.
+export async function GET(request: Request) {
+  const denied = await requireCronAuth(request);
+  if (denied) return denied;
+
   try {
     console.log("Processing scheduled reports via Vercel Cron...");
     await processScheduledReports();

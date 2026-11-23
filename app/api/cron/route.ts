@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireCronAuth } from "@/lib/cron-guard";
 
-// This endpoint provides information about the available cron jobs
-export async function GET() {
+// This endpoint provides information about the available cron jobs.
+// Read-only, but it maps out internal endpoints — so it takes the same
+// credentials as the jobs it describes. HEAD stays open as a liveness probe
+// (it returns no body, hence no information).
+export async function GET(request: Request) {
+  const denied = await requireCronAuth(request);
+  if (denied) return denied;
+
   return NextResponse.json({
     success: true,
     message: "Vercel Cron jobs are configured in vercel.json",
