@@ -271,6 +271,22 @@ export const notificationTemplates = {
     action: "deleted",
   }),
 
+  // Both directions of a role change (promotion and demotion) — written
+  // server-side by PATCH /api/users/[id] next to the role_audit_logs row.
+  roleChanged: (
+    userName: string,
+    fromRole: string,
+    toRole: string,
+    actorName: string,
+  ) => ({
+    title: "User Role Changed",
+    message: `**${actorName}** changed ${userName}'s role from ${fromRole} to ${toRole}.`,
+    type: "info" as const,
+    entityType: "user" as const,
+    actorName,
+    action: "updated",
+  }),
+
   studentEnrolled: (
     studentName: string,
     className: string,

@@ -1,6 +1,7 @@
 import { createUploadthing, type FileRouter } from "uploadthing/next";
 import { UploadThingError } from "uploadthing/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 
 const f = createUploadthing();
 
@@ -23,7 +24,7 @@ export const ourFileRouter = {
     .middleware(async () => {
       const session = await auth();
 
-      if (!session || session.user.role !== "admin") {
+      if (!session || !(await hasRole(session, ["admin"]))) {
         throw new UploadThingError("Unauthorized");
       }
 

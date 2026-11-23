@@ -1,13 +1,15 @@
+import NextAuth from 'next-auth'
 import Credentials from "next-auth/providers/credentials";
 import { compare } from "bcryptjs";
 import { db } from "@/lib/db";
 import { users } from "@/lib/schema";
 import { eq } from "drizzle-orm";
-import type { User, Session } from "next-auth";
-import type { JWT } from "next-auth/jwt";
+import { authConfig } from "@/lib/auth.config";
 
+// Session/callback/page config lives in lib/auth.config.ts so the edge
+// proxy (proxy.ts) can reuse it without pulling in the database driver.
 export const config = {
-  secret: process.env.AUTH_SECRET,
+  ...authConfig,
   providers: [
     Credentials({
       name: "credentials",
@@ -52,37 +54,7 @@ export const config = {
       }
     })
   ],
-  session: {
-    strategy: "jwt",
-  },
-  callbacks: {
-    async jwt({ token, user }: { token: JWT; user?: User }) {
-      if (user) {
-        token.name = user.name;
-        token.role = user.role;
-        token.isApproved = user.isApproved;
-        token.image = user.image;
-      }
-      return token;
-    },
-    async session({ session, token }: { session: Session; token: JWT }) {
-      if (token) {
-        session.user.id = token.sub;
-        session.user.name = token.name;
-        session.user.role = token.role;
-        session.user.isApproved = token.isApproved;
-        session.user.image = token.image;
-      }
-      return session;
-    },
-  },
-  pages: {
-    signIn: "/auth",
-    signOut: "/",
-  },
 };
-
-import NextAuth from 'next-auth'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const { auth, handlers } = (NextAuth as any)(config);

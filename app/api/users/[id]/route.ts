@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { users } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { roleAuditLogs, users } from "@/lib/schema";
+import { and, eq, ne } from "drizzle-orm";
 import { auth } from "@/lib/auth"; // <-- IMPORTANT for NextAuth v5
+import { hasRole } from "@/lib/guard";
+import { isRole } from "@/lib/rbac";
 import { UTApi } from "uploadthing/server";
 import { hash, compare } from "bcryptjs";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
@@ -81,7 +83,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const userId = session.user.id;
-    const isAdmin = session.user.role === "admin";
+    // Admins may update anyone, others only themselves. The role is re-read
+    // from the database so a just-demoted admin can't keep acting on a stale
+    // token until their JWT expires.
+    const isAdmin = await hasRole(session, ["admin"]);
 
     // Allow admins to update any user, others can only update themselves
     if (!isAdmin && userId !== id) {
@@ -98,8 +103,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       .where(eq(users.id, id))
       .limit(1);
 
+    if (currentUser.length === 0) {
+      return NextResponse.json(
+        { error: "User not found" },
+        { status: 404 }
+      );
+    }
+
     // Delete old avatar from UploadThing if it exists and is being replaced
-    if (currentUser.length > 0 && currentUser[0].avatar && avatar && currentUser[0].avatar !== avatar) {
+    if (currentUser[0].avatar && avatar && currentUser[0].avatar !== avatar) {
       try {
         const utapi = new UTApi();
         // Extract file key from UploadThing URL
@@ -122,6 +134,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     // Handle password change
     if (currentPassword && newPassword) {
+      if (typeof newPassword !== "string" || newPassword.length < 6) {
+        return NextResponse.json(
+          { error: "New password must be at least 6 characters" },
+          { status: 400 }
+        );
+      }
+
       if (!currentUser[0].password) {
         return NextResponse.json(
           { error: "Current password not found" },
@@ -144,13 +163,91 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (avatar !== undefined) updateData.avatar = avatar;
     if (name !== undefined) updateData.name = name;
-    if (role !== undefined && isAdmin) updateData.role = role;
+
+    // Role changes are admin-only, validated against the closed set of roles,
+    // and can never be applied to your own account (no self-promotion, no
+    // accidental self-lockout). Demoting the last admin is refused outright —
+    // otherwise the instance could end up with nobody able to promote anyone.
+    if (role !== undefined) {
+      if (!isAdmin) {
+        return NextResponse.json(
+          { error: "Only admins can change roles" },
+          { status: 403 }
+        );
+      }
+      if (!isRole(role)) {
+        return NextResponse.json(
+          { error: "Invalid role: must be admin or teacher" },
+          { status: 400 }
+        );
+      }
+      if (id === userId) {
+        return NextResponse.json(
+          { error: "You cannot change your own role" },
+          { status: 400 }
+        );
+      }
+
+      const currentRole = currentUser[0].role;
+      if (role !== currentRole) {
+        if (currentRole === "admin") {
+          const otherAdmins = await db
+            .select({ id: users.id })
+            .from(users)
+            .where(and(eq(users.role, "admin"), ne(users.id, id)))
+            .limit(1);
+          if (otherAdmins.length === 0) {
+            return NextResponse.json(
+              { error: "Cannot demote the last admin" },
+              { status: 400 }
+            );
+          }
+        }
+        updateData.role = role;
+      }
+    }
 
     // Update the user
     await db
       .update(users)
       .set(updateData)
       .where(eq(users.id, id));
+
+    // Append-only audit trail for the role change, plus a notification to
+    // every admin and to the user affected. Failures here never fail the
+    // update itself — the role change is already committed.
+    if (updateData.role !== undefined) {
+      try {
+        await db.insert(roleAuditLogs).values({
+          actorId: session.user.id,
+          actorName: session.user.name || "Unknown",
+          targetId: id,
+          targetName: currentUser[0].name,
+          fromRole: currentUser[0].role,
+          toRole: updateData.role,
+        });
+
+        const admins = await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.role, "admin"));
+        const recipientIds = [...new Set([...admins.map((a) => a.id), id])];
+
+        await createNotification(
+          {
+            ...notificationTemplates.roleChanged(
+              currentUser[0].name,
+              currentUser[0].role,
+              updateData.role,
+              session.user.name || "An admin"
+            ),
+          },
+          recipientIds
+        );
+      } catch (error) {
+        console.error("Failed to record role change:", error);
+      }
+    }
 
     return NextResponse.json({
       message: "Profile updated successfully",
@@ -180,9 +277,12 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     const userId = session.user.id;
+    // Fresh role read: a demoted admin must not be able to delete accounts
+    // with a token issued before the demotion.
+    const isAdmin = await hasRole(session, ["admin"]);
 
     // Allow admins to delete any user, or users to delete themselves
-    if (session.user.role !== "admin" && userId !== id) {
+    if (!isAdmin && userId !== id) {
       return NextResponse.json(
         { error: "Forbidden: You can only delete your own account" },
         { status: 403 }

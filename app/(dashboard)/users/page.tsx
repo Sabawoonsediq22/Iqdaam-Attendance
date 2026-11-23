@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Users, MoreVertical, CheckCircle, XCircle, Trash2, Clock, Crown } from "lucide-react";
+import { Users, MoreVertical, CheckCircle, XCircle, Trash2, Clock, Crown, ShieldOff } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -126,54 +126,42 @@ export default function UsersPage() {
     },
   });
 
-  const upgradeMutation = useMutation({
-    mutationFn: async (userId: string) => {
+  // Promotion and demotion share one mutation — both are a PATCH of
+  // users.role. The server validates the role, refuses self-changes and the
+  // last-admin demotion, writes the role_audit_logs row and notifies every
+  // admin (plus the user affected), so the client only refreshes its queries.
+  const roleMutation = useMutation({
+    mutationFn: async ({ userId, role }: { userId: string; role: "admin" | "teacher" }) => {
       const res = await fetch(`/api/users/${userId}`, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ role: "admin" }),
+        body: JSON.stringify({ role }),
       });
       if (!res.ok) {
         const error = await res.json();
-        throw new Error(error.error || "Failed to upgrade user");
+        throw new Error(error.error || "Failed to update user role");
       }
       return res.json();
     },
-    onSuccess: async (data, userId) => {
+    onSuccess: (_data, { userId, role }) => {
       toast.dismiss();
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/notifications/unread"] });
 
-      const upgradedUser = users.find(u => u.id === userId);
+      const targetUser = users.find(u => u.id === userId);
       const actorName = (session?.user as ExtendedUser)?.name || "Admin";
-      toast.success(`${actorName} upgraded ${upgradedUser?.name} to admin`);
-
-      // Create notification for all admins
-      try {
-        const adminUsers = users.filter(u => u.role === "admin").map(u => u.id);
-        await fetch("/api/notifications/create", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            data: {
-              title: "User Upgraded to Admin",
-              message: `**${actorName}** upgraded ${upgradedUser?.name || "User"} to admin.`,
-              type: "success" as const,
-              entityType: "user" as const,
-              actorName,
-              action: "upgraded",
-            },
-            userIds: adminUsers,
-          }),
-        });
-      } catch (error) {
-        console.error("Failed to create upgrade notification:", error);
-      }
+      toast.success(
+        role === "admin"
+          ? `${actorName} upgraded ${targetUser?.name} to admin`
+          : `${actorName} demoted ${targetUser?.name} to teacher`
+      );
     },
     onError: (error) => {
       toast.dismiss();
-      toast.error(error.message || "Failed to upgrade user");
+      toast.error(error.message || "Failed to update user role");
     },
   });
 
@@ -192,9 +180,11 @@ export default function UsersPage() {
     setIsDeleteModalOpen(true);
   };
 
-  const handleUpgrade = (userId: string) => {
-    toast.loading("Upgrading user to admin...");
-    upgradeMutation.mutate(userId);
+  const handleRoleChange = (userId: string, role: "admin" | "teacher") => {
+    toast.loading(
+      role === "admin" ? "Upgrading user to admin..." : "Demoting user to teacher..."
+    );
+    roleMutation.mutate({ userId, role });
   };
 
   const confirmDelete = async () => {
@@ -271,8 +261,8 @@ export default function UsersPage() {
       return (
         <>
           <DropdownMenuItem
-            onClick={() => handleUpgrade(user.id)}
-            disabled={upgradeMutation.isPending}
+            onClick={() => handleRoleChange(user.id, "admin")}
+            disabled={roleMutation.isPending}
             className="cursor-pointer"
           >
             <Crown className="mr-2 text-warning" />
@@ -287,8 +277,25 @@ export default function UsersPage() {
           </DropdownMenuItem>
         </>
       );
+    } else if (
+      user.role === "admin" &&
+      user.id !== (session?.user as ExtendedUser)?.id
+    ) {
+      // Approved admins other than yourself: demote back to teacher. Your own
+      // account is excluded — the server refuses self role changes anyway,
+      // and demoting the last admin is blocked there too.
+      return (
+        <DropdownMenuItem
+          onClick={() => handleRoleChange(user.id, "teacher")}
+          disabled={roleMutation.isPending}
+          className="cursor-pointer"
+        >
+          <ShieldOff className="mr-2 text-warning" />
+          Demote to Teacher
+        </DropdownMenuItem>
+      );
     }
-    // Approved admins: No actions
+    // Your own admin account: no actions
     return null;
   };
 

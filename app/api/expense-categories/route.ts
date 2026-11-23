@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import {
   expenseCategories,
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await auth();
 
-    if (!session || session.user.role !== "admin") {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await auth();
 
-    if (!session || session.user.role !== "admin") {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

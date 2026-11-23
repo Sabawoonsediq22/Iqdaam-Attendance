@@ -17,8 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Lock, User, Mail, UserCheck, Loader2, Eye, EyeOff } from "lucide-react";
+import { Lock, User, Mail, Loader2, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -32,7 +31,6 @@ export default function AuthPage() {
   const [signupEmail, setSignupEmail] = useState("");
   const [signupPassword, setSignupPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [signupRole, setSignupRole] = useState("");
   const [signupIsLoading, setSignupIsLoading] = useState(false);
   const [isSignUp, setIsSignUp] = useState(false);
 
@@ -118,12 +116,6 @@ export default function AuthPage() {
       return;
     }
 
-    if (!signupRole) {
-      toast.error("Please select a role");
-      setSignupIsLoading(false);
-      return;
-    }
-
     try {
       const response = await fetch("/api/auth/register", {
         method: "POST",
@@ -134,7 +126,6 @@ export default function AuthPage() {
           name: signupName,
           email: signupEmail,
           password: signupPassword,
-          role: signupRole,
         }),
       });
 
@@ -278,23 +269,13 @@ export default function AuthPage() {
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="signup-role" className="text-sm font-medium">
-                    Role
-                  </Label>
-                  <div className="relative">
-                    <UserCheck className="absolute left-3 top-3 h-4 w-4 text-muted-foreground z-10" />
-                    <Select value={signupRole} onValueChange={setSignupRole}>
-                      <SelectTrigger className="pl-10">
-                        <SelectValue placeholder="Select your role" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="teacher">Teacher</SelectItem>
-                        <SelectItem value="admin">Admin</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
+                {/* No role picker on purpose: the requested role is never
+                    trusted server-side — sign-ups become pending teachers and
+                    an admin promotes them from the Users page. */}
+                <p className="text-xs text-muted-foreground">
+                  New accounts need an admin&apos;s approval before they can
+                  sign in.
+                </p>
 
                 <Button
                   type="submit"

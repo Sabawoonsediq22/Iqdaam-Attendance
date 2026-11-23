@@ -183,6 +183,27 @@
       "when": 1794642400000,
       "tag": "0025_add_exam_management",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794700005000,
+      "tag": "0026_drop_exam_audits",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794700006000,
+      "tag": "0027_drop_scheduling_prefs",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795334650604,
+      "tag": "0028_damp_smiling_tiger",
+      "breakpoints": true
     }
   ]
 }

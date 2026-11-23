@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   foreignKey,
   jsonb,
+  check,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -344,6 +345,53 @@ export const users = pgTable(
   },
   (table) => ({
     teacherIdIdx: uniqueIndex("users_teacher_id_unique_idx").on(table.teacherId),
+    // The role column is free text; this keeps stray values out even if some
+    // future code path forgets to validate with insertUserSchema. Allowed
+    // values must stay in sync with ROLES in lib/rbac.ts.
+    roleCheck: check(
+      "users_role_check",
+      sql`${table.role} in ('admin', 'teacher')`
+    ),
+  })
+);
+
+// Append-only audit trail for role changes (promotion, demotion). Written in
+// the same request that mutates users.role, alongside a notification to the
+// admins and the user affected. Names are denormalized so the record survives
+// either account being deleted later.
+export const roleAuditLogs = pgTable(
+  "role_audit_logs",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Set null on delete: the actor/target rows may go away, but the history
+    // must not (that's the point of an audit log) — hence names are copied.
+    actorId: varchar("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    actorName: text("actor_name").notNull(),
+    targetId: varchar("target_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    targetName: text("target_name").notNull(),
+    fromRole: varchar("from_role").notNull(),
+    toRole: varchar("to_role").notNull(),
+    changedAt: timestamp("changed_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    targetIdx: index("role_audit_logs_target_idx").on(table.targetId),
+    changedAtIdx: index("role_audit_logs_changed_at_idx").on(table.changedAt),
+    fromRoleCheck: check(
+      "role_audit_logs_from_role_check",
+      sql`${table.fromRole} in ('admin', 'teacher')`
+    ),
+    toRoleCheck: check(
+      "role_audit_logs_to_role_check",
+      sql`${table.toRole} in ('admin', 'teacher')`
+    ),
   })
 );
 
@@ -887,18 +935,17 @@ export const insertTeacherSchema = createInsertSchema(teachers, {
       .trim()
       .min(2, "Teacher name must be at least 2 characters")
       .max(100, "Teacher name must be 100 characters or fewer"),
-  // Empty input is allowed here and normalized to NULL by the API so the
-  // case-insensitive unique email index only guards real addresses.
   email: (schema) =>
     schema
       .trim()
+      .min(1, "Email is required")
       .max(255, "Email must be 255 characters or fewer")
-      .refine(
-        (value) => value === "" || z.string().email().safeParse(value).success,
-        { message: "Enter a valid email address" }
-      ),
+      .email("Enter a valid email address"),
   phone: (schema) =>
-    schema.trim().max(30, "Phone number must be 30 characters or fewer"),
+    schema
+      .trim()
+      .min(1, "Phone is required")
+      .max(30, "Phone number must be 30 characters or fewer"),
   specialization: (schema) =>
     schema.trim().max(100, "Specialization must be 100 characters or fewer"),
   notes: (schema) =>
@@ -907,7 +954,7 @@ export const insertTeacherSchema = createInsertSchema(teachers, {
   // left empty); the API normalizes "" to null before parsing.
   joiningDate: (schema) =>
     schema
-      .refine((value) => !value || isIsoDate(value), "Enter a valid date")
+      .refine((value) => value && isIsoDate(value), "Joining date is required")
       .refine(
         (value) => !value || value <= todayIsoDate(),
         "Joining date cannot be in the future"
@@ -1059,6 +1106,13 @@ export const insertReportAttendanceSchema = createInsertSchema(
 
 export const insertUserSchema = createInsertSchema(users, {
   isApproved: (schema) => schema.optional().default(false),
+  // Roles form a closed set — reject anything else at the API boundary
+  // instead of trusting each caller to remember. Mirrors ROLES in lib/rbac.ts
+  // and the users_role_check constraint in Postgres.
+  role: () => z.enum(["admin", "teacher"]),
+  // Registration is the only place passwords are chosen; enforce the same
+  // minimum the sign-up form shows instead of trusting the client.
+  password: (schema) => schema.min(6, "Password must be at least 6 characters"),
 }).omit({
   id: true,
   createdAt: true,

@@ -34,7 +34,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Loader2, Edit, Info } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 interface EditStudentModalProps {
   student: Student | null;

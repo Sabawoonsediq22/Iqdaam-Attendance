@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { storage } from "@/lib/storage";
 import { eq, gte, lte, SQL } from "drizzle-orm";
 import { attendance } from "@/lib/schema";
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
     // hardening (spec §10).
     const session = await auth();
 
-    if (!session || session.user.role !== "admin") {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

@@ -256,7 +256,7 @@ export function TeacherFormDialog({
                     <FormItem>
                       <FormLabel>Full Name *</FormLabel>
                       <FormControl>
-                        <Input placeholder="e.g., John Smith" {...field} />
+                        <Input placeholder="e.g., Ahmad" {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -268,10 +268,10 @@ export function TeacherFormDialog({
                   name="specialization"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Specialization</FormLabel>
+                      <FormLabel>Specialization (optional)</FormLabel>
                       <FormControl>
                         <Input
-                          placeholder="e.g., English Language (optional)"
+                          placeholder="e.g., English Language"
                           {...field}
                           value={field.value ?? ""}
                         />
@@ -287,11 +287,11 @@ export function TeacherFormDialog({
                     name="phone"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Phone</FormLabel>
+                        <FormLabel>Phone *</FormLabel>
                         <FormControl>
                           <Input
                             type="tel"
-                            placeholder="e.g., 0700 000 000 (optional)"
+                            placeholder="e.g., 0700 000 000"
                             {...field}
                             value={field.value ?? ""}
                           />
@@ -306,11 +306,11 @@ export function TeacherFormDialog({
                     name="email"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Email</FormLabel>
+                        <FormLabel>Email *</FormLabel>
                         <FormControl>
                           <Input
                             type="email"
-                            placeholder="e.g., john@example.com (optional)"
+                            placeholder="e.g., ahmad@gmail.com"
                             {...field}
                             value={field.value ?? ""}
                           />
@@ -327,7 +327,7 @@ export function TeacherFormDialog({
                     name="joiningDate"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Joining Date</FormLabel>
+                        <FormLabel>Joining Date *</FormLabel>
                         <FormControl>
                           <Input
                             type="date"
@@ -384,7 +384,7 @@ export function TeacherFormDialog({
                   name="experience"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Experience</FormLabel>
+                      <FormLabel>Experience (optional)</FormLabel>
                       <FormControl>
                         <div className="relative">
                           <Input
@@ -393,7 +393,7 @@ export function TeacherFormDialog({
                             max={100}
                             step={1}
                             inputMode="numeric"
-                            placeholder="e.g., 5 (optional)"
+                            placeholder="e.g., 5"
                             className="pr-16"
                             {...field}
                             value={field.value ?? ""}
@@ -417,10 +417,10 @@ export function TeacherFormDialog({
                   name="notes"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Notes</FormLabel>
+                      <FormLabel>Notes (optional)</FormLabel>
                       <FormControl>
                         <Textarea
-                          placeholder="Availability, subjects taught, or any other notes (optional)"
+                          placeholder="Availability, subjects taught, or any other notes"
                           rows={3}
                           className="resize-none"
                           {...field}

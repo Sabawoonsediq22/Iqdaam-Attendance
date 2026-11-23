@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import {
   classes,
@@ -34,7 +35,7 @@ export async function PATCH(
   try {
     const session = await auth();
 
-    if (!session || session.user.role !== "admin") {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
@@ -202,7 +203,7 @@ export async function DELETE(
   try {
     const session = await auth();
 
-    if (!session || session.user.role !== "admin") {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

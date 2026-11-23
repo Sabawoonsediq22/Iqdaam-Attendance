@@ -23,7 +23,9 @@ import { cn } from "@/lib/utils";
 import Image from "next/image";
 import Link from "next/link";
 import type { Session } from "next-auth";
+import type { LucideIcon } from "lucide-react";
 import { useNav } from "@/components/nav-context";
+import { isRole, type Role } from "@/lib/rbac";
 
 interface ExtendedUser {
   id: string;
@@ -34,7 +36,15 @@ interface ExtendedUser {
   image?: string;
 }
 
-const menuItems = [
+// Roles come from the central model in lib/rbac.ts so the menu can never
+// drift from what the proxy (proxy.ts) and the API guards (lib/guard.ts)
+// enforce server-side.
+const menuItems: {
+  title: string;
+  url: string;
+  icon: LucideIcon;
+  roles: Role[];
+}[] = [
   {
     title: "Dashboard",
     url: "/dashboard",
@@ -150,12 +160,12 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
     if (isMobile && mobileOpen) drawerRef.current?.focus();
   }, [isMobile, mobileOpen]);
 
-  const visibleItems = menuItems.filter(
-    (item) =>
-      effectiveSession?.user &&
-      (effectiveSession.user as ExtendedUser).role &&
-      item.roles.includes((effectiveSession.user as ExtendedUser).role)
-  );
+  const visibleItems = menuItems.filter((item) => {
+    const role = (effectiveSession?.user as ExtendedUser | undefined)?.role;
+    // Fail closed on a missing or unknown role claim: show nothing rather
+    // than guessing which sections are safe to reveal.
+    return isRole(role) && item.roles.includes(role);
+  });
 
   const getBadge = (title: string) => {
     if (title === "Notifications") {
