@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { canAccessClass, classScope, studentIdInScope } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { students, studentClasses, classes, fees } from "@/lib/schema";
 import { insertStudentWithClassSchema } from "@/lib/schema";
@@ -13,15 +14,26 @@ export async function GET(request: NextRequest) {
   try {
     const session = await auth();
 
-    if (!session) {
+    if (!session || !session.user.isApproved) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
     const classId = searchParams.get("classId");
 
+    // Students are class-owned data: a teacher may only see students from
+    // classes they teach. Resolved once and pushed into SQL below.
+    const scope = await classScope(session);
+
     if (classId) {
       // Get students enrolled in the specific class
+      if (!(await canAccessClass(session, classId))) {
+        return NextResponse.json(
+          { error: "You do not have access to this class" },
+          { status: 403 }
+        );
+      }
+
       const enrolledStudents = await db
         .select({
           id: students.id,
@@ -45,7 +57,12 @@ export async function GET(request: NextRequest) {
       // class enrollment. (This list used to inner-join enrollments, which
       // made a student with no class vanish from the students page, from
       // their own profile page, and from the enrollment picker itself.)
-      const allStudents = await db.select().from(students);
+      // Teachers additionally only see students enrolled in their classes.
+      const scoped = studentIdInScope(students.id, scope);
+      const allStudents = await db
+        .select()
+        .from(students)
+        .where(scoped);
       return NextResponse.json(allStudents);
     }
   } catch (error) {

@@ -268,7 +268,16 @@ function TeacherCard({
 // Page
 // ---------------------------------------------------------------------------
 
-export default function TeachersClient() {
+interface TeachersClientProps {
+  /**
+   * Render this section's own PageHeader (description + New Teacher button).
+   * The Staff page supplies one page-level header across both sections, so
+   * it passes `false`; the empty-state action button is unaffected.
+   */
+  showHeader?: boolean;
+}
+
+export default function TeachersClient({ showHeader = true }: TeachersClientProps) {
   const { data: teachers = [], isLoading, isError, refetch } = useTeachers();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -383,10 +392,12 @@ export default function TeachersClient() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        description="Manage the teacher roster. Classes reference these records, so names stay consistent everywhere."
-        actions={addButton}
-      />
+      {showHeader && (
+        <PageHeader
+          description="Manage the teacher roster. Classes reference these records, so names stay consistent everywhere."
+          actions={addButton}
+        />
+      )}
 
       {/* Toolbar: search + status filter (same treatment as the classes bar) */}
       <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">

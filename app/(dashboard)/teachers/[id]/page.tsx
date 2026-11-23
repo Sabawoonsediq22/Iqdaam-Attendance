@@ -56,8 +56,8 @@ export default function TeacherProfilePage() {
   // Where this profile was opened from (list, class card, …) — the back button
   // returns there instead of always landing on the teachers list.
   const searchParams = useSearchParams();
-  const backHref = resolveBackHref(searchParams, "/teachers");
-  const backLabel = backLabelFor(searchParams, "Back to Teachers");
+  const backHref = resolveBackHref(searchParams, "/staff");
+  const backLabel = backLabelFor(searchParams, "Back to Staff");
 
   const {
     data: teachers = [],
@@ -109,7 +109,7 @@ export default function TeacherProfilePage() {
       });
 
       toast.success("Teacher deleted successfully");
-      router.push("/teachers");
+      router.push("/staff");
     } catch (error) {
       toast.error(humanizeError(error));
       setIsDeleting(false);
@@ -177,7 +177,7 @@ export default function TeacherProfilePage() {
           title="Teacher not found"
           description="This teacher may have been deleted, or the link is incorrect."
           action={
-            <Button variant="outline" onClick={() => router.push("/teachers")}>
+            <Button variant="outline" onClick={() => router.push("/staff")}>
               Back to Teachers
             </Button>
           }

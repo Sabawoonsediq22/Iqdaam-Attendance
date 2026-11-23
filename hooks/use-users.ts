@@ -1,0 +1,39 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+
+/**
+ * A user account as returned by GET /api/users — a person who can sign in,
+ * with their role and approval state. Distinct from a teacher record
+ * (`useTeachers`): an account may exist without one and vice versa. The Staff
+ * page presents both as sections.
+ */
+export interface StaffUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  isApproved: boolean;
+  avatar?: string;
+  createdAt: string;
+}
+
+/**
+ * Shared react-query hook for the accounts list (cached under
+ * ["/api/users"]). Used by the Staff page's Accounts section and by the
+ * section itself, so the tab counts and the list are one request.
+ */
+export function useUsers() {
+  return useQuery<StaffUser[]>({
+    queryKey: ["/api/users"],
+    queryFn: async () => {
+      const res = await fetch("/api/users");
+      if (!res.ok) throw new Error("Failed to fetch users");
+      const data = await res.json();
+      return data.users as StaffUser[];
+    },
+    staleTime: 0,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+  });
+}

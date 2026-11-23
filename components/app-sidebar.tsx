@@ -8,7 +8,6 @@ import {
   FileText,
   BookOpen,
   LibraryBig,
-  GraduationCap,
   Bell,
   UserCheck,
   DollarSign,
@@ -64,9 +63,9 @@ const menuItems: {
     roles: ["admin"],
   },
   {
-    title: "Teachers",
-    url: "/teachers",
-    icon: GraduationCap,
+    title: "Staff",
+    url: "/staff",
+    icon: UserCheck,
     roles: ["admin"],
   },
   {
@@ -103,12 +102,6 @@ const menuItems: {
     title: "Reports",
     url: "/reports",
     icon: FileText,
-    roles: ["admin"],
-  },
-  {
-    title: "Users",
-    url: "/users",
-    icon: UserCheck,
     roles: ["admin"],
   },
   {
@@ -171,7 +164,7 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
     if (title === "Notifications") {
       return unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : null;
     }
-    if (title === "Users") {
+    if (title === "Staff") {
       return pendingUsersCount > 0
         ? pendingUsersCount > 99
           ? "99+"

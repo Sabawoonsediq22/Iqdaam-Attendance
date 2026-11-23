@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
+import { classScope, studentIdInScope } from "@/lib/guard";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
 import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
@@ -15,10 +16,35 @@ export async function GET(
   const { params } = context;
   const { id } = await params;
   try {
+    const session = await auth();
+    if (!session || !session.user.isApproved) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const student = await storage.getStudent(id);
     if (!student) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
+
+    // A teacher may only open a student who is enrolled in one of their
+    // classes; otherwise the profile (and its attendance history) would be
+    // readable by id alone.
+    const scope = await classScope(session);
+    const scoped = studentIdInScope(students.id, scope);
+    if (scoped) {
+      const allowed = await db
+        .select({ id: students.id })
+        .from(students)
+        .where(and(eq(students.id, id), scoped))
+        .limit(1);
+      if (allowed.length === 0) {
+        return NextResponse.json(
+          { error: "You do not have access to this student" },
+          { status: 403 }
+        );
+      }
+    }
+
     return NextResponse.json(student);
   } catch {
     return NextResponse.json(

@@ -1,8 +1,7 @@
-export const revalidate = 0;
-export const dynamic = "force-dynamic";
+import { redirect } from "next/navigation";
 
-import TeachersClient from "@/components/teachers-client";
-
+// The Teachers list is now the Teachers section of the Staff page.
+// The teacher *profile* stays at /teachers/[id] — other pages link to it.
 export default function TeachersPage() {
-  return <TeachersClient />;
+  redirect("/staff?tab=teachers");
 }

@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
-import { insertAttendanceSchema, type InsertAttendance } from "@/lib/schema";
+import {
+  canAccessClass,
+  classIdInScope,
+  classScope,
+  studentIdInScope,
+} from "@/lib/guard";
+import {
+  attendance as attendanceTable,
+  insertAttendanceSchema,
+  type InsertAttendance,
+} from "@/lib/schema";
+import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
 export async function GET(request: NextRequest) {
@@ -16,13 +27,30 @@ export async function GET(request: NextRequest) {
     const date = searchParams.get("date");
     const studentId = searchParams.get("studentId");
 
+    // Teachers only ever read attendance from their own classes; admins read
+    // everything. Resolved once and applied as SQL so the restriction can't
+    // be bypassed by omitting parameters.
+    const scope = await classScope(session);
+
     let attendance;
     if (classId && date) {
+      // Reading one class's sheet is a targeted lookup: verify ownership of
+      // that class rather than filtering afterwards.
+      if (!(await canAccessClass(session, classId))) {
+        return NextResponse.json(
+          { error: "You do not have access to this class" },
+          { status: 403 }
+        );
+      }
       attendance = await storage.getAttendanceByClassAndDate(classId, date);
     } else if (studentId) {
-      attendance = await storage.getAttendanceByStudent(studentId);
+      const conditions = [eq(attendanceTable.studentId, studentId)];
+      const scoped = studentIdInScope(attendanceTable.studentId, scope);
+      if (scoped) conditions.push(scoped);
+      attendance = await storage.getFilteredAttendance(conditions);
     } else {
-      attendance = await storage.getAllAttendance();
+      const scoped = classIdInScope(attendanceTable.classId, scope);
+      attendance = await storage.getFilteredAttendance(scoped ? [scoped] : []);
     }
 
     return NextResponse.json(attendance);
@@ -49,6 +77,16 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Writing attendance is class-scoped: a teacher may only record marks for
+    // a class they actually teach.
+    if (!(await canAccessClass(session, result.data.classId))) {
+      return NextResponse.json(
+        { error: "You do not have access to this class" },
+        { status: 403 }
+      );
+    }
+
     const newAttendance = await storage.createAttendance(result.data);
 
     // Get class name for notification
@@ -111,6 +149,20 @@ export async function PUT(request: NextRequest) {
         );
       }
       validatedRecords.push(result.data as InsertAttendance);
+    }
+
+    // Every class in the batch must be one the caller teaches. Checked
+    // before any write so a mixed batch can't partially apply.
+    const classIds = [
+      ...new Set(validatedRecords.map((record) => record.classId)),
+    ];
+    for (const scopedClassId of classIds) {
+      if (!(await canAccessClass(session, scopedClassId))) {
+        return NextResponse.json(
+          { error: "You do not have access to this class" },
+          { status: 403 }
+        );
+      }
     }
 
     // Check if attendance already exists for this class and date

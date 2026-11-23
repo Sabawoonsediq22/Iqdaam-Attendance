@@ -1,17 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
+import { canAccessClass } from "@/lib/guard";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { params } = context;
   const { id } = await params;
   try {
+    const session = await auth();
+    if (!session || !session.user.isApproved) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const attendance = await storage.getAttendance(id);
     if (!attendance) {
       return NextResponse.json(
         { error: "Attendance record not found" },
         { status: 404 }
+      );
+    }
+    if (!(await canAccessClass(session, attendance.classId))) {
+      return NextResponse.json(
+        { error: "You do not have access to this class" },
+        { status: 403 }
       );
     }
     return NextResponse.json(attendance);
@@ -38,6 +50,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       return NextResponse.json(
         { error: "Attendance record not found" },
         { status: 404 }
+      );
+    }
+    if (!(await canAccessClass(session, existingAttendance.classId))) {
+      return NextResponse.json(
+        { error: "You do not have access to this class" },
+        { status: 403 }
       );
     }
     const updated = await storage.updateAttendance(id, body);
@@ -86,6 +104,12 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
       return NextResponse.json(
         { error: "Attendance record not found" },
         { status: 404 }
+      );
+    }
+    if (!(await canAccessClass(session, existingAttendance.classId))) {
+      return NextResponse.json(
+        { error: "You do not have access to this class" },
+        { status: 403 }
       );
     }
     const success = await storage.deleteAttendance(id);

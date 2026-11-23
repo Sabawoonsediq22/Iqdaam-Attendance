@@ -26,8 +26,8 @@ function PageTitle() {
         return "Classes";
       case "/programs":
         return "Programs";
-      case "/teachers":
-        return "Teachers";
+      case "/staff":
+        return "Staff";
       case "/attendance":
         return "Attendance";
       case "/students":
@@ -38,8 +38,6 @@ function PageTitle() {
         return "Notifications";
       case "/settings":
         return "Settings";
-      case "/users":
-        return "Users";
       case "/fees":
         return "Fee Management";
       case "/expenses":

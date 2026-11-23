@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { hasRole } from "@/lib/guard";
+import { classScope, classScopeCondition, hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { classes, programs, teachers, users, insertClassSchema } from "@/lib/schema";
 import { desc, eq, getTableColumns } from "drizzle-orm";
@@ -10,16 +10,21 @@ export async function GET() {
   try {
     const session = await auth();
 
-    if (!session) {
+    if (!session || !session.user.isApproved) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // For now, show all classes to authenticated users
-    // TODO: Implement class assignment system for teachers
+    // Admins see every class; a teacher sees only the classes assigned to
+    // their linked roster record. An account with no link (or an unknown
+    // role) resolves to a `none` scope and gets an empty list — fail closed,
+    // never "show everything until we figure it out".
+    const scope = await classScope(session);
+
     const result = await db
       .select({ ...getTableColumns(classes), teacher: teachers.name })
       .from(classes)
       .innerJoin(teachers, eq(classes.teacherId, teachers.id))
+      .where(classScopeCondition(scope))
       .orderBy(desc(classes.createdAt));
     return NextResponse.json(result);
   } catch (error) {
