@@ -4,6 +4,7 @@ import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { users, notifications } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
+import { linkUserToTeacherByEmail } from "@/lib/teacher-link";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { UTApi } from "uploadthing/server";
 
@@ -40,6 +41,19 @@ export async function POST(request: NextRequest) {
           { error: "User not found" },
           { status: 404 }
         );
+      }
+
+      // Approval is the moment a pending teacher account becomes usable, so
+      // it is also where the roster link is (re)attempted — the teacher
+      // record may have been created after the account registered. Admins
+      // have no roster record and are skipped.
+      if (updatedUser[0].role === "teacher") {
+        try {
+          await linkUserToTeacherByEmail(userId, updatedUser[0].email);
+        } catch (error) {
+          console.error("Failed to link approved user to teacher record:", error);
+          // Approval still succeeds; the account can be linked later.
+        }
       }
 
       // Mark the pending notification as read

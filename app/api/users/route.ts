@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
-import { users } from "@/lib/schema";
+import { teachers, users } from "@/lib/schema";
+import { eq } from "drizzle-orm";
 
 export async function GET() {
   try {
@@ -15,7 +16,9 @@ export async function GET() {
       );
     }
 
-    // Get all users (approved and pending)
+    // Get all users (approved and pending), with the roster record each
+    // teacher account is linked to — the link is what server-side class
+    // scoping reads, so admins need to see (and fix) it here.
     const allUsers = await db
       .select({
         id: users.id,
@@ -25,8 +28,11 @@ export async function GET() {
         isApproved: users.isApproved,
         avatar: users.avatar,
         createdAt: users.createdAt,
+        teacherId: users.teacherId,
+        teacherName: teachers.name,
       })
       .from(users)
+      .leftJoin(teachers, eq(users.teacherId, teachers.id))
       .orderBy(users.createdAt);
 
     return NextResponse.json({ users: allUsers });

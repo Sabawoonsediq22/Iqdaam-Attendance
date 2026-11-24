@@ -108,7 +108,14 @@ A modern, full-featured student attendance tracking system built with Next.js, T
    UPLOADTHING_TOKEN=your_uploadthing_token
    AUTH_SECRET=your_nextauth_secret
    CRON_SECRET=your_cron_shared_secret
+   SEED_ADMIN_EMAIL=your_admin_email@example.com
    ```
+
+   `SEED_ADMIN_EMAIL` is the address of the account `npm run seed:admin`
+   creates (or repairs) as the instance's administrator — see
+   [Scripts](#-scripts). It must stay set as a permanent environment
+   variable: while it is set, signing up can never bootstrap an admin, so the
+   first account on a fresh instance cannot grab admin by registering first.
 
    `CRON_SECRET` protects the `/api/cron/*` routes. Use a random string of
    at least 16 characters — it must also be added as an environment variable
@@ -126,8 +133,11 @@ A modern, full-featured student attendance tracking system built with Next.js, T
    npx drizzle-kit generate
    npx drizzle-kit migrate
 
+   # Create the admin account (SEED_ADMIN_EMAIL must be set)
+   npm run seed:admin
+
    # Seed with sample data
-   npm run seed
+   npm run seed:programs
    ```
 
 5. **Start Development Server**
@@ -166,13 +176,22 @@ attendance-next-app/
 ## 📜 Scripts
 
 ```bash
-npm run dev          # Start development server
-npm run build        # Build for production
-npm run start        # Start production server
-npm run lint         # Run ESLint
-npm run seed         # Seed database with sample data
+npm run dev                # Start development server
+npm run build              # Build for production
+npm run start              # Start production server
+npm run lint               # Run ESLint
+npm run seed:admin         # Create or repair the admin account (SEED_ADMIN_EMAIL)
+npm run seed:programs      # Seed sample programs
+npm run link:teachers      # Link teacher accounts to roster records by email
 npm run cleanup-notifications  # Clean old notifications
 ```
+
+`seed:admin` is idempotent: re-running it never duplicates an account and
+never overwrites an existing password. `link:teachers` backfills
+`users.teacher_id` by matching email addresses — the same rule the app
+applies automatically when an account registers or is approved — and only
+fills links that are still empty, so it is safe to re-run after new staff
+join.
 
 ## 🔒 Security
 

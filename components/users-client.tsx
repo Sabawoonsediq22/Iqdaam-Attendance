@@ -8,19 +8,46 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Users, MoreVertical, CheckCircle, XCircle, Trash2, Clock, Crown, ShieldOff } from "lucide-react";
+import {
+  Users,
+  MoreVertical,
+  CheckCircle,
+  XCircle,
+  Trash2,
+  Clock,
+  Crown,
+  ShieldOff,
+  Link2,
+  Unlink,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { toast } from "sonner";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { useUsers, type StaffUser } from "@/hooks/use-users";
+import { useTeachers } from "@/hooks/use-teachers";
 
 /** Session user as the app populates it — next-auth's type has no id/role. */
 interface SessionUser {
@@ -52,7 +79,28 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // "Link to teacher…" dialog: which account is being linked and the roster
+  // record picked for it.
+  const [linkTarget, setLinkTarget] = useState<StaffUser | null>(null);
+  const [pickedTeacherId, setPickedTeacherId] = useState("");
+
   const { data: users = [], isLoading } = useUsers();
+
+  // Roster records for the link dialog. Same react-query key as the Staff
+  // page's Teachers tab, so this is the same cache entry, not a new request.
+  const { data: teachers = [] } = useTeachers();
+
+  // The server allows one account per roster record (unique index), so only
+  // offer records that aren't already held by a different account — otherwise
+  // the dialog would only ever fail with a conflict.
+  const takenTeacherIds = new Set(
+    users
+      .filter((user) => user.teacherId && user.id !== linkTarget?.id)
+      .map((user) => user.teacherId as string)
+  );
+  const linkableTeachers = teachers.filter(
+    (teacher) => !takenTeacherIds.has(teacher.id)
+  );
 
   const approveMutation = useMutation({
     mutationFn: async ({ userId, approved }: { userId: string; approved: boolean }) => {
@@ -158,6 +206,50 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
     },
   });
 
+  // Linking an account to a roster record is what turns on class scoping for
+  // that teacher: the server reads users.teacherId to decide which classes
+  // the account may see. Both directions go through the same PATCH.
+  const linkMutation = useMutation({
+    mutationFn: async ({
+      userId,
+      teacherId,
+    }: {
+      userId: string;
+      teacherId: string | null;
+    }) => {
+      const res = await fetch(`/api/users/${userId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ teacherId }),
+      });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to update teacher link");
+      }
+      return res.json();
+    },
+    onSuccess: (_data, { teacherId }) => {
+      toast.dismiss();
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+
+      const targetName = linkTarget?.name;
+      const teacherName = teachers.find((t) => t.id === teacherId)?.name;
+      toast.success(
+        teacherId
+          ? `Linked ${targetName} to ${teacherName}`
+          : `Unlinked ${targetName} from their teacher record`
+      );
+      setLinkTarget(null);
+      setPickedTeacherId("");
+    },
+    onError: (error) => {
+      toast.dismiss();
+      toast.error(error.message || "Failed to update teacher link");
+    },
+  });
+
   const handleApprove = (userId: string) => {
     toast.loading("Approving user...");
     approveMutation.mutate({ userId, approved: true });
@@ -178,6 +270,25 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
       role === "admin" ? "Upgrading user to admin..." : "Demoting user to teacher..."
     );
     roleMutation.mutate({ userId, role });
+  };
+
+  const handleOpenLink = (user: StaffUser) => {
+    setLinkTarget(user);
+    setPickedTeacherId("");
+  };
+
+  const handleUnlink = (user: StaffUser) => {
+    toast.loading("Unlinking teacher record...");
+    linkMutation.mutate({ userId: user.id, teacherId: null });
+  };
+
+  const handleConfirmLink = () => {
+    if (!linkTarget || !pickedTeacherId) return;
+    toast.loading("Linking teacher record...");
+    linkMutation.mutate({
+      userId: linkTarget.id,
+      teacherId: pickedTeacherId,
+    });
   };
 
   const confirmDelete = async () => {
@@ -250,9 +361,28 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
         </>
       );
     } else if (user.role === "teacher") {
-      // Approved teachers: Upgrade to Admin and Delete
+      // Approved teachers: manage the roster link, upgrade, or delete
       return (
         <>
+          {user.teacherId ? (
+            <DropdownMenuItem
+              onClick={() => handleUnlink(user)}
+              disabled={linkMutation.isPending}
+              className="cursor-pointer"
+            >
+              <Unlink className="mr-2 text-muted-foreground" />
+              Unlink teacher record
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              onClick={() => handleOpenLink(user)}
+              disabled={linkMutation.isPending}
+              className="cursor-pointer"
+            >
+              <Link2 className="mr-2 text-primary" />
+              Link to teacher…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={() => handleRoleChange(user.id, "admin")}
             disabled={roleMutation.isPending}
@@ -346,6 +476,20 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
                       {getRoleBadge(user.role)}
                       {getStatusBadge(user)}
                     </div>
+                    {user.role === "teacher" && (
+                      <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                        <Link2 className="h-3 w-3 shrink-0" aria-hidden />
+                        {user.teacherId ? (
+                          <span className="truncate">
+                            Linked to {user.teacherName ?? "a teacher record"}
+                          </span>
+                        ) : (
+                          <span className="text-warning">
+                            No teacher record linked — sees no classes
+                          </span>
+                        )}
+                      </p>
+                    )}
                   </div>
 
                   {/* Actions Menu */}
@@ -369,6 +513,68 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={linkTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLinkTarget(null);
+            setPickedTeacherId("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Link to teacher record</DialogTitle>
+            <DialogDescription>
+              {linkTarget?.name} will only see the classes assigned to the
+              selected teacher record.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <label htmlFor="link-teacher" className="text-sm font-medium">
+              Teacher record
+            </label>
+            <Select value={pickedTeacherId} onValueChange={setPickedTeacherId}>
+              <SelectTrigger id="link-teacher" className="w-full">
+                <SelectValue placeholder="Select a teacher" />
+              </SelectTrigger>
+              <SelectContent>
+                {linkableTeachers.map((teacher) => (
+                  <SelectItem key={teacher.id} value={teacher.id}>
+                    {teacher.name}
+                    {teacher.email ? ` — ${teacher.email}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {linkableTeachers.length === 0
+                ? "No free teacher records — create one in the Teachers tab first."
+                : "Only records not already linked to another account are offered."}
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setLinkTarget(null);
+                setPickedTeacherId("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmLink}
+              disabled={!pickedTeacherId || linkMutation.isPending}
+            >
+              {linkMutation.isPending ? "Linking…" : "Link"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <DeleteConfirmationModal
         isOpen={isDeleteModalOpen}

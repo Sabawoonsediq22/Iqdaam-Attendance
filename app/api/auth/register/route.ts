@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { db } from "@/lib/db";
 import { users, insertUserSchema } from "@/lib/schema";
 import { eq, sql } from "drizzle-orm";
+import { linkUserToTeacherByEmail } from "@/lib/teacher-link";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
 export async function POST(request: NextRequest) {
@@ -21,14 +22,28 @@ export async function POST(request: NextRequest) {
     // becomes an auto-approved admin (fallback if every admin is deleted).
     // Everyone else signs up as a pending teacher — the requested role is
     // never trusted, and admins promote through PATCH /api/users/[id].
+    //
+    // When SEED_ADMIN_EMAIL is configured this race is disabled outright:
+    // the instance's admin is created by `npm run seed:admin`, which needs
+    // DATABASE_URL (operator access), instead of whoever reaches this
+    // endpoint first on a fresh instance.
+    const seedAdminConfigured = Boolean(
+      process.env.SEED_ADMIN_EMAIL?.trim()
+    );
+
     const adminUsers = await db
       .select({ count: sql<number>`count(*)` })
       .from(users)
       .where(eq(users.role, "admin"));
 
-    const isNoAdmins = adminUsers[0].count === 0;
-    const userRole = isNoAdmins ? "admin" : "teacher";
-    const isApproved = isNoAdmins;
+    // `count(*)` arrives as a string from node-postgres, so this must be a
+    // numeric comparison: with a strict `=== 0` the check was always false
+    // and a fresh instance could never bootstrap its first admin (every
+    // signup would queue as pending with nobody able to approve them).
+    const isNoAdmins = Number(adminUsers[0].count) === 0;
+    const canBootstrap = isNoAdmins && !seedAdminConfigured;
+    const userRole = canBootstrap ? "admin" : "teacher";
+    const isApproved = canBootstrap;
 
     // Hash password
     const hashedPassword = await hash(password, 12);
@@ -44,6 +59,20 @@ export async function POST(request: NextRequest) {
         password: hashedPassword,
       })
       .returning();
+
+    // Bridge the new account to the roster record with the same email, so
+    // class scoping works from the very first sign-in. Only teacher accounts
+    // are linked (an instance's first admin has no roster record), and a
+    // missing roster record just leaves the account unlinked for now — the
+    // admin can link it later from the Staff page.
+    if (userRole === "teacher") {
+      try {
+        await linkUserToTeacherByEmail(newUser[0].id, email);
+      } catch (error) {
+        console.error("Failed to link new user to teacher record:", error);
+        // Registration still succeeds; scoping fails closed until linked.
+      }
+    }
 
     // Create notification for pending approval
     if (!isApproved) {

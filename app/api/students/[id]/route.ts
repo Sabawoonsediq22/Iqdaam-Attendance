@@ -7,7 +7,7 @@ import { nextAvailableStudentId } from "@/lib/student-id";
 import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
 import { db } from "@/lib/db";
 import { students } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 export async function GET(
   request: NextRequest,

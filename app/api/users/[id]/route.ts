@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { roleAuditLogs, users } from "@/lib/schema";
+import { roleAuditLogs, teachers, users } from "@/lib/schema";
 import { and, eq, ne } from "drizzle-orm";
 import { auth } from "@/lib/auth"; // <-- IMPORTANT for NextAuth v5
 import { hasRole } from "@/lib/guard";
 import { isRole } from "@/lib/rbac";
+import { isUniqueViolation } from "@/lib/pg-errors";
 import { UTApi } from "uploadthing/server";
 import { hash, compare } from "bcryptjs";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
@@ -70,7 +71,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { avatar, name, currentPassword, newPassword, role } = await request.json();
+    const { avatar, name, currentPassword, newPassword, role, teacherId } =
+      await request.json();
 
     // Get the currently logged-in user from NextAuth (v5)
     const session = await auth();
@@ -130,7 +132,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     // Prepare update data
-    const updateData: { avatar?: string; name?: string; password?: string; role?: string } = {};
+    const updateData: {
+      avatar?: string;
+      name?: string;
+      password?: string;
+      role?: string;
+      teacherId?: string | null;
+    } = {};
 
     // Handle password change
     if (currentPassword && newPassword) {
@@ -204,14 +212,75 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           }
         }
         updateData.role = role;
+        // Admins carry no roster record: promotion drops the link so the
+        // record is free for the teacher account that should hold it.
+        if (role === "admin") updateData.teacherId = null;
       }
     }
 
+    // Teacher link management: an admin links an account to a roster record
+    // (or clears the link with null) so server-side class scoping knows which
+    // classes the account may touch. The id is validated against the roster
+    // here — the client never writes the FK unchecked.
+    if (teacherId !== undefined) {
+      if (!isAdmin) {
+        return NextResponse.json(
+          { error: "Only admins can change the teacher link" },
+          { status: 403 }
+        );
+      }
+      if (teacherId !== null && typeof teacherId !== "string") {
+        return NextResponse.json(
+          { error: "teacherId must be a teacher id or null" },
+          { status: 400 }
+        );
+      }
+
+      // Effective role after this request: linking and promotion must not
+      // contradict each other in the same payload.
+      const targetRole =
+        role !== undefined && isRole(role) ? role : currentUser[0].role;
+      if (teacherId !== null && targetRole === "admin") {
+        return NextResponse.json(
+          { error: "Admin accounts are not linked to a teacher record" },
+          { status: 400 }
+        );
+      }
+
+      if (typeof teacherId === "string") {
+        const teacher = await db
+          .select({ id: teachers.id })
+          .from(teachers)
+          .where(eq(teachers.id, teacherId))
+          .limit(1);
+        if (teacher.length === 0) {
+          return NextResponse.json(
+            { error: "Selected teacher no longer exists" },
+            { status: 400 }
+          );
+        }
+      }
+
+      updateData.teacherId = teacherId;
+    }
+
     // Update the user
-    await db
-      .update(users)
-      .set(updateData)
-      .where(eq(users.id, id));
+    try {
+      await db
+        .update(users)
+        .set(updateData)
+        .where(eq(users.id, id));
+    } catch (error) {
+      // users_teacher_id_unique_idx: the roster record is already linked to
+      // another account (one account per teacher).
+      if (isUniqueViolation(error)) {
+        return NextResponse.json(
+          { error: "That teacher record is already linked to another account" },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
 
     // Append-only audit trail for the role change, plus a notification to
     // every admin and to the user affected. Failures here never fail the
@@ -249,9 +318,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
+    // The response mirrors what changed — minus the password hash, which
+    // must never leave the server even for the account that owns it.
+    const changedFields: typeof updateData = { ...updateData };
+    delete changedFields.password;
+
     return NextResponse.json({
       message: "Profile updated successfully",
-      ...updateData,
+      ...changedFields,
     });
   } catch (error) {
     console.error("Update profile error:", error);

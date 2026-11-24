@@ -16,6 +16,14 @@ export interface StaffUser {
   isApproved: boolean;
   avatar?: string;
   createdAt: string;
+  /**
+   * Roster record this account is linked to (`users.teacherId`) and its
+   * display name. Null for admins and for teacher accounts that have not
+   * been linked yet — an unlinked teacher sees no classes, so admins need
+   * this surfaced on the Staff page.
+   */
+  teacherId?: string | null;
+  teacherName?: string | null;
 }
 
 /**
