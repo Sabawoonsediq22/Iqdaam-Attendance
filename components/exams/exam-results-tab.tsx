@@ -43,6 +43,7 @@ import { EmptyState } from "@/components/empty-state";
 import {
   useCorrectResult,
   useExamResults,
+  usePublishResults,
   type ExamDetail,
   type ExamResultRow,
 } from "@/hooks/use-exams";
@@ -95,9 +96,10 @@ function isWithheld(result: ExamResultRow): boolean {
  */
 export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
   const { data: results = [], isLoading } = useExamResults(exam.id);
+  const publishResults = usePublishResults(exam.id);
   const correctResult = useCorrectResult(exam.id);
 
-  const [publishing, setPublishing] = useState(false);
+  const publishing = publishResults.isPending;
   const [missingCount, setMissingCount] = useState<number | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<CorrectionTarget | null>(
     null
@@ -113,28 +115,25 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
     sessions.length > 0;
 
   const handlePublish = async () => {
-    setPublishing(true);
     setMissingCount(null);
     try {
-      const res = await fetch(`/api/exams/${exam.id}/results/publish`, {
-        method: "POST",
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (Array.isArray(data.missing) && data.missing.length > 0) {
-          setMissingCount(data.missing.length);
-        }
-        throw new Error(data.error || "Failed to publish the results");
-      }
+      // The mutation invalidates the exam detail and results caches and
+      // awaits the refetch, so the table (and the published header) update
+      // before this resolves — no manual reload needed.
+      const data = await publishResults.mutateAsync();
       toast.success(
         `Results published for ${data.published} student${
           data.published === 1 ? "" : "s"
         }${data.withheld > 0 ? ` — ${data.withheld} withheld` : ""}`
       );
     } catch (error) {
+      const missing = (
+        error as Error & { missing?: { studentId: string; sessionId: string }[] }
+      ).missing;
+      if (Array.isArray(missing) && missing.length > 0) {
+        setMissingCount(missing.length);
+      }
       toast.error(humanizeError(error));
-    } finally {
-      setPublishing(false);
     }
   };
 

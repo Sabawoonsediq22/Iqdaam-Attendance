@@ -115,11 +115,14 @@ export function useExamDetail(id: string | null) {
  */
 export function useInvalidateExamData() {
   const queryClient = useQueryClient();
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ["/api/exams"] });
-    queryClient.invalidateQueries({ queryKey: ["/api/exam-types"] });
-    queryClient.invalidateQueries({ queryKey: ["/api/exam-rooms"] });
-  };
+  // Return the refetch promise so mutations can await it before settling —
+  // callers then see fresh data the moment `mutateAsync` resolves.
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["/api/exams"] }),
+      queryClient.invalidateQueries({ queryKey: ["/api/exam-types"] }),
+      queryClient.invalidateQueries({ queryKey: ["/api/exam-rooms"] }),
+    ]);
 }
 
 /* â”€â”€ Marks & results (plan Â§11) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */

@@ -1,104 +1,304 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { toast } from "sonner";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  Mail,
+  MailCheck,
+  ShieldCheck,
+  User,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
+
+import { AuthShell } from "@/components/auth/auth-shell";
+import { OtpInput, type OtpInputHandle } from "@/components/auth/otp-input";
+import { Loader } from "@/components/loader";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Loader2, Mail, Lock, ArrowLeft } from "lucide-react";
-import Image from "next/image";
-import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
+import {
+  OTP_EXPIRY_MINUTES,
+  OTP_LENGTH,
+  RESEND_COOLDOWN_SECONDS,
+} from "@/lib/constants";
+import { cn } from "@/lib/utils";
+
+type Step = "email" | "otp" | "success";
+type PendingAction = "send" | "verify" | "resend" | "setup" | null;
+
+interface AuthResponse {
+  error?: string;
+  message?: string;
+  user?: {
+    name?: string;
+    role?: string;
+  };
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateEmail(value: string) {
+  if (!value.trim()) return "Enter your email address.";
+  if (!EMAIL_PATTERN.test(value.trim())) return "Enter a valid email address.";
+  return "";
+}
+
+function formatCooldown(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+/** Turn terse server copy into friendly, actionable feedback. */
+function friendlyOtpError(message: string) {
+  if (/^invalid otp$/i.test(message)) {
+    return "That code doesn't match. Check your email and try again.";
+  }
+  if (/expired/i.test(message)) {
+    return "That code has expired. Request a new one below.";
+  }
+  if (/too many attempts/i.test(message)) {
+    return "Too many incorrect attempts. Request a new code below.";
+  }
+  return message;
+}
+
+function toErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error) {
+    if (
+      error.name === "TypeError" ||
+      /failed to fetch|networkerror|load failed/i.test(error.message)
+    ) {
+      return "Network error. Check your connection and try again.";
+    }
+    return error.message;
+  }
+  return fallback;
+}
+
+async function readJson(response: Response): Promise<AuthResponse> {
+  try {
+    return (await response.json()) as AuthResponse;
+  } catch {
+    return {};
+  }
+}
+
+function StepProgress({ current }: { current: number }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs font-medium tabular-nums text-muted-foreground">
+        Step {current} of 2
+      </span>
+      <div className="flex gap-1" aria-hidden="true">
+        {[1, 2].map((step) => (
+          <span
+            key={step}
+            className={cn(
+              "h-1 w-5 rounded-full transition-colors",
+              step <= current ? "bg-primary" : "bg-muted"
+            )}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AuthHeading({
+  icon: Icon,
+  title,
+  description,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description: ReactNode;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <Icon className="h-5 w-5" />
+      </div>
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          {title}
+        </h1>
+        <p className="text-sm leading-relaxed text-muted-foreground sm:text-[0.9375rem]">
+          {description}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ErrorAlert({ children }: { children: ReactNode }) {
+  return (
+    <Alert variant="destructive" className="py-3">
+      <AlertCircle className="h-4 w-4" />
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  );
+}
 
 export default function AuthPage() {
   const router = useRouter();
 
-  // Step states
-  const [step, setStep] = useState<"email" | "otp">("email");
+  const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+
+  const [emailError, setEmailError] = useState("");
+  const [otpError, setOtpError] = useState("");
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
+
   const [showInitialSetup, setShowInitialSetup] = useState(false);
-  const [initialSetupName, setInitialSetupName] = useState("");
-  const [initialSetupEmail, setInitialSetupEmail] = useState("");
+  const [isCheckingSetup, setIsCheckingSetup] = useState(true);
+  const [setupName, setSetupName] = useState("");
+  const [setupEmail, setSetupEmail] = useState("");
+  const [setupNameError, setSetupNameError] = useState("");
+  const [setupEmailError, setSetupEmailError] = useState("");
 
-  // Handle resend cooldown
+  const [signedInName, setSignedInName] = useState("");
+  const [destination, setDestination] = useState("/dashboard");
+
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const setupNameRef = useRef<HTMLInputElement>(null);
+  const setupEmailRef = useRef<HTMLInputElement>(null);
+  const otpRef = useRef<OtpInputHandle>(null);
+
+  const isBusy = pendingAction !== null;
+  const firstName = signedInName.trim().split(/\s+/)[0] || "";
+
+  /* --------------------------------------------------------------------- */
+  /* Effects                                                               */
+  /* --------------------------------------------------------------------- */
+
+  // Resend cooldown: one timer at a time, always counting down.
   useEffect(() => {
-    if (resendCooldown > 0) {
-      const timer = setInterval(() => {
-        setResendCooldown((prev) => prev - 1);
-      }, 1000);
-      return () => clearInterval(timer);
-    }
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(
+      () => setResendCooldown((value) => Math.max(0, value - 1)),
+      1000
+    );
+    return () => window.clearTimeout(timer);
   }, [resendCooldown]);
 
-  // Check if we need initial setup
+  // First-run check: is there an administrator yet?
   useEffect(() => {
-    checkInitialSetup();
-  }, []);
+    let cancelled = false;
 
-  // Handle resend cooldown
-  useEffect(() => {
-    if (resendCooldown > 0) {
-      const timer = setInterval(() => {
-        setResendCooldown((prev) => prev - 1);
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-  }, [resendCooldown]);
-
-  const checkInitialSetup = async () => {
-    try {
-      const response = await fetch("/api/auth/initial-setup");
-      if (response.ok) {
-        const data = await response.json();
-        if (data.needsSetup) {
+    const checkInitialSetup = async () => {
+      try {
+        const response = await fetch("/api/auth/initial-setup");
+        if (!response.ok) return;
+        const data = (await response.json()) as { needsSetup?: boolean };
+        if (!cancelled && data.needsSetup) {
           setShowInitialSetup(true);
         }
+      } catch (error) {
+        console.error("Failed to check initial setup:", error);
+      } finally {
+        if (!cancelled) setIsCheckingSetup(false);
       }
-    } catch (error) {
-      console.error("Failed to check initial setup:", error);
-    }
-  };
+    };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+    checkInitialSetup();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Give the confirmation a beat to register before navigating.
+  useEffect(() => {
+    if (step !== "success") return;
+    const timer = window.setTimeout(() => router.replace(destination), 900);
+    return () => window.clearTimeout(timer);
+  }, [step, destination, router]);
+
+  /* --------------------------------------------------------------------- */
+  /* Handlers                                                              */
+  /* --------------------------------------------------------------------- */
+
+  const handleEmailSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isBusy) return;
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const validation = validateEmail(normalizedEmail);
+
+    if (validation) {
+      setEmailError(validation);
+      setError("");
+      setInfo("");
+      emailInputRef.current?.focus();
+      return;
+    }
+
+    setEmailError("");
     setError("");
-    setIsLoading(true);
+    setInfo("");
+    setPendingAction("send");
 
     try {
       const response = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: normalizedEmail }),
       });
-
-      const data = await response.json();
+      const data = await readJson(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to send code");
+        throw new Error(
+          data.error || "We couldn't send a code. Please try again."
+        );
       }
 
-      toast.success("Verification code sent to your email");
+      setEmail(normalizedEmail);
+      setOtp("");
+      setOtpError("");
       setStep("otp");
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Failed to send code");
-      toast.error(error instanceof Error ? error.message : "Failed to send code");
+      setError(
+        toErrorMessage(error, "We couldn't send a code. Please try again.")
+      );
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
-  const handleOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleOtpSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isBusy) return;
+
+    if (otp.length !== OTP_LENGTH) {
+      setOtpError(`Enter the ${OTP_LENGTH}-digit code from your email.`);
+      otpRef.current?.focus();
+      return;
+    }
+
+    setOtpError("");
     setError("");
-    setIsLoading(true);
+    setInfo("");
+    setPendingAction("verify");
 
     try {
       const response = await fetch("/api/auth/verify-otp", {
@@ -106,44 +306,47 @@ export default function AuthPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, code: otp }),
       });
-
-      const data = await response.json();
+      const data = await readJson(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "Invalid code");
+        throw new Error(data.error || "That code isn't valid. Please try again.");
       }
 
-      // Sign in with NextAuth using the OTP provider
       const result = await signIn("otp", {
         email,
         code: otp,
         redirect: false,
       });
 
-      if (result?.error) {
-        throw new Error("Authentication failed");
+      if (!result || result.error) {
+        throw new Error(
+          "We verified your code but couldn't complete sign in. Please request a new code."
+        );
       }
 
-      toast.success("Signed in successfully");
-
-      // Redirect based on role
-      const userRole = data.user?.role;
-      if (userRole === "admin") {
-        router.push("/dashboard");
-      } else {
-        router.push("/attendance");
-      }
+      setSignedInName(data.user?.name ?? "");
+      setDestination(data.user?.role === "admin" ? "/dashboard" : "/attendance");
+      setStep("success");
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Invalid code");
-      toast.error(error instanceof Error ? error.message : "Invalid code");
+      setOtpError(
+        friendlyOtpError(
+          toErrorMessage(error, "That code isn't valid. Please try again.")
+        )
+      );
+      setOtp("");
+      window.setTimeout(() => otpRef.current?.focus(), 0);
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
   const handleResendOtp = async () => {
+    if (isBusy || resendCooldown > 0) return;
+
     setError("");
-    setIsLoading(true);
+    setOtpError("");
+    setInfo("");
+    setPendingAction("resend");
 
     try {
       const response = await fetch("/api/auth/send-otp", {
@@ -151,303 +354,520 @@ export default function AuthPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-
-      const data = await response.json();
+      const data = await readJson(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to resend code");
+        throw new Error(
+          data.error || "We couldn't resend the code. Please try again."
+        );
       }
 
-      toast.success("New code sent to your email");
+      setOtp("");
+      setInfo(`A new code has been sent to ${email}.`);
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      window.setTimeout(() => otpRef.current?.focus(), 0);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Failed to resend code");
-      toast.error(error instanceof Error ? error.message : "Failed to resend code");
+      const message = toErrorMessage(
+        error,
+        "We couldn't resend the code. Please try again."
+      );
+      const waitMatch = message.match(/wait (\d+) seconds/i);
+      if (waitMatch) {
+        setResendCooldown(Number(waitMatch[1]));
+      }
+      setError(message);
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
-  const handleBackToEmail = () => {
+  const handleChangeEmail = () => {
+    if (isBusy) return;
     setStep("email");
     setOtp("");
+    setOtpError("");
     setError("");
+    setInfo("");
+    setResendCooldown(0);
+    window.setTimeout(() => emailInputRef.current?.focus(), 60);
   };
 
-  const handleInitialSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleInitialSetup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isBusy) return;
+
+    const name = setupName.trim();
+    const normalizedEmail = setupEmail.trim().toLowerCase();
+    const nextNameError =
+      name.length < 2 ? "Enter your full name." : "";
+    const nextEmailError = validateEmail(normalizedEmail);
+
+    setSetupNameError(nextNameError);
+    setSetupEmailError(nextEmailError);
     setError("");
-    setIsLoading(true);
+
+    if (nextNameError || nextEmailError) {
+      if (nextNameError) setupNameRef.current?.focus();
+      else setupEmailRef.current?.focus();
+      return;
+    }
+
+    setPendingAction("setup");
 
     try {
       const response = await fetch("/api/auth/initial-setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: initialSetupName, email: initialSetupEmail }),
+        body: JSON.stringify({ name, email: normalizedEmail }),
       });
-
-      const data = await response.json();
+      const data = await readJson(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "Setup failed");
+        throw new Error(
+          data.error || "We couldn't create your account. Please try again."
+        );
       }
 
-      toast.success("Initial admin created. Please check your email for the verification code.");
+      setEmail(normalizedEmail);
+      setOtp("");
+      setOtpError("");
+      setError("");
+      setInfo("");
       setShowInitialSetup(false);
-      setEmail(initialSetupEmail);
       setStep("otp");
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Setup failed");
-      toast.error(error instanceof Error ? error.message : "Setup failed");
+      setError(
+        toErrorMessage(
+          error,
+          "We couldn't create your account. Please try again."
+        )
+      );
     } finally {
-      setIsLoading(false);
+      setPendingAction(null);
     }
   };
 
+  /* --------------------------------------------------------------------- */
+  /* Render                                                                */
+  /* --------------------------------------------------------------------- */
+
+  if (isCheckingSetup) {
+    return (
+      <AuthShell>
+        <div className="flex min-h-[360px] flex-col items-center justify-center">
+          <Loader text="Preparing secure sign in…" />
+        </div>
+      </AuthShell>
+    );
+  }
+
   if (showInitialSetup) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-primary/10 via-background to-background p-4">
-        <div className="w-full max-w-md">
-          <div className="text-center mb-8">
-            <div className="flex justify-center mb-4">
-              <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-primary/20 bg-primary/10">
-                <Image src="/iqdaam.jpg" alt="Logo" width={66} height={66} />
-              </div>
-            </div>
-            <h1 className="text-3xl font-bold text-foreground mb-2">Initial Setup</h1>
-            <p className="text-muted-foreground">
-              Create the first administrator account
-            </p>
+      <AuthShell>
+        <div className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300">
+          <div className="mb-8 flex min-h-8 items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
+              <UserPlus className="h-3.5 w-3.5" />
+              First-time setup
+            </span>
+            <StepProgress current={1} />
           </div>
 
-          <Card>
-            <CardHeader className="text-center">
-              <CardTitle>Create Administrator</CardTitle>
-              <CardDescription>
-                Enter your details to create the first administrator account
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <form onSubmit={handleInitialSetup} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="setup-name" className="text-sm font-medium">
-                    Full Name
-                  </Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      id="setup-name"
-                      type="text"
-                      placeholder="Enter your full name"
-                      value={initialSetupName}
-                      onChange={(e) => setInitialSetupName(e.target.value)}
-                      className="pl-10"
-                      required
-                      disabled={isLoading}
-                    />
-                  </div>
-                </div>
+          <AuthHeading
+            icon={UserPlus}
+            title="Set up your center"
+            description="Create the first administrator account. We'll email you a verification code to confirm it's you."
+          />
 
-                <div className="space-y-2">
-                  <Label htmlFor="setup-email" className="text-sm font-medium">
-                    Email
-                  </Label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      id="setup-email"
-                      type="email"
-                      placeholder="Enter your email"
-                      value={initialSetupEmail}
-                      onChange={(e) => setInitialSetupEmail(e.target.value)}
-                      className="pl-10"
-                      required
-                      disabled={isLoading}
-                    />
-                  </div>
-                </div>
-
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={isLoading}
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="animate-spin" />
-                      Creating Account...
-                    </>
-                  ) : (
-                    "Create Administrator"
+          <form
+            onSubmit={handleInitialSetup}
+            className="mt-8 space-y-5"
+            noValidate
+          >
+            <div className="space-y-2">
+              <Label htmlFor="setup-name">Full name</Label>
+              <div className="relative">
+                <User
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  ref={setupNameRef}
+                  id="setup-name"
+                  name="name"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="e.g. Ahmad Karimi"
+                  value={setupName}
+                  onChange={(event) => {
+                    setSetupName(event.target.value);
+                    if (setupNameError) setSetupNameError("");
+                    if (error) setError("");
+                  }}
+                  aria-invalid={setupNameError ? true : undefined}
+                  aria-describedby={
+                    setupNameError ? "setup-name-error" : undefined
+                  }
+                  className={cn(
+                    "h-11 pl-10 sm:h-10",
+                    setupNameError &&
+                      "border-destructive focus-visible:ring-destructive"
                   )}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+                  disabled={isBusy}
+                  required
+                />
+              </div>
+              {setupNameError && (
+                <p
+                  id="setup-name-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {setupNameError}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setup-email">Email address</Label>
+              <div className="relative">
+                <Mail
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  ref={setupEmailRef}
+                  id="setup-email"
+                  name="email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={setupEmail}
+                  onChange={(event) => {
+                    setSetupEmail(event.target.value);
+                    if (setupEmailError) setSetupEmailError("");
+                    if (error) setError("");
+                  }}
+                  aria-invalid={setupEmailError ? true : undefined}
+                  aria-describedby={
+                    setupEmailError ? "setup-email-error" : undefined
+                  }
+                  className={cn(
+                    "h-11 pl-10 sm:h-10",
+                    setupEmailError &&
+                      "border-destructive focus-visible:ring-destructive"
+                  )}
+                  disabled={isBusy}
+                  required
+                />
+              </div>
+              {setupEmailError && (
+                <p
+                  id="setup-email-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {setupEmailError}
+                </p>
+              )}
+            </div>
+
+            {error && <ErrorAlert>{error}</ErrorAlert>}
+
+            <Button
+              type="submit"
+              className="h-11 w-full sm:h-10"
+              disabled={isBusy}
+            >
+              {pendingAction === "setup" ? (
+                <>
+                  <Loader2 className="animate-spin" />
+                  Creating account…
+                </>
+              ) : (
+                <>
+                  Create administrator account
+                  <ArrowRight />
+                </>
+              )}
+            </Button>
+
+            <p className="flex items-start gap-2 text-xs text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              This one-time setup is only available before the first
+              administrator account exists.
+            </p>
+          </form>
         </div>
-      </div>
+      </AuthShell>
+    );
+  }
+
+  if (step === "success") {
+    return (
+      <AuthShell>
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col items-center py-10 text-center motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300"
+        >
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success/10 text-success">
+            <CheckCircle2 className="h-7 w-7" />
+          </div>
+          <h1 className="mt-5 text-2xl font-bold tracking-tight sm:text-3xl">
+            You&apos;re signed in
+          </h1>
+          <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted-foreground">
+            {firstName ? `Welcome back, ${firstName}. ` : ""}
+            Taking you to your workspace…
+          </p>
+          <span className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-primary">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Redirecting
+          </span>
+        </div>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-primary/10 via-background to-background p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="flex justify-center mb-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-primary/20 bg-primary/10">
-              <Image src="/iqdaam.jpg" alt="Logo" width={66} height={66} />
-            </div>
-          </div>
-          <h1 className="text-3xl font-bold text-foreground mb-2">
-            {step === "email" ? "Sign In" : "Verify Code"}
-          </h1>
-          <p className="text-muted-foreground">
-            {step === "email"
-              ? "Enter your email to receive a verification code"
-              : `Enter the 6-digit code sent to ${email}`}
-          </p>
+    <AuthShell>
+      <div
+        key={step}
+        className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300"
+      >
+        <div className="mb-8 flex min-h-8 items-center justify-between gap-3">
+          {step === "otp" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleChangeEmail}
+              disabled={isBusy}
+              className="-ml-2 h-8 px-2 text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft />
+              Change email
+            </Button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              Secure sign in
+            </span>
+          )}
+          <StepProgress current={step === "email" ? 1 : 2} />
         </div>
 
-        <Card>
-          <CardContent className="p-6">
-            {step === "email" ? (
-              <form onSubmit={handleEmailSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email" className="text-sm font-medium">
-                    Email
-                  </Label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      id="email"
-                      type="email"
-                      placeholder="Enter your email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="pl-10"
-                      required
-                      disabled={isLoading}
-                    />
-                  </div>
-                </div>
+        {step === "email" ? (
+          <>
+            <AuthHeading
+              icon={Mail}
+              title="Welcome back"
+              description="Enter your email address and we'll send you a one-time verification code. No password needed."
+            />
 
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={isLoading}
-                >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="animate-spin" />
-                      Sending Code...
-                    </>
-                  ) : (
-                    "Continue"
-                  )}
-                </Button>
-              </form>
-            ) : (
-              <form onSubmit={handleOtpSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="otp" className="text-sm font-medium">
-                    Verification Code
-                  </Label>
-                  <Input
-                    id="otp"
-                    type="text"
-                    placeholder="000000"
-                    value={otp}
-                    onChange={(e) => {
-                      const value = e.target.value.replace(/\D/g, "").slice(0, 6);
-                      setOtp(value);
-                    }}
-                    className="text-center text-2xl font-mono tracking-widest mt-2"
-                    maxLength={6}
-                    required
-                    disabled={isLoading}
-                    autoFocus
+            <form
+              onSubmit={handleEmailSubmit}
+              className="mt-8 space-y-5"
+              noValidate
+            >
+              <div className="space-y-2">
+                <Label htmlFor="email">Email address</Label>
+                <div className="relative">
+                  <Mail
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
                   />
-                  <p className="text-sm text-muted-foreground text-center">
-                    Enter the 6-digit code from your email
+                  <Input
+                    ref={emailInputRef}
+                    id="email"
+                    name="email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      if (emailError) setEmailError("");
+                      if (error) setError("");
+                    }}
+                    onBlur={() => {
+                      if (email.trim()) setEmailError(validateEmail(email));
+                    }}
+                    aria-invalid={emailError ? true : undefined}
+                    aria-describedby={cn(
+                      "email-hint",
+                      emailError && "email-error"
+                    )}
+                    className={cn(
+                      "h-11 pl-10 sm:h-10",
+                      emailError &&
+                        "border-destructive focus-visible:ring-destructive"
+                    )}
+                    disabled={isBusy}
+                    required
+                  />
+                </div>
+                <p id="email-hint" className="text-xs text-muted-foreground">
+                  We&apos;ll send a one-time code to this address.
+                </p>
+                {emailError && (
+                  <p
+                    id="email-error"
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    {emailError}
                   </p>
+                )}
+              </div>
+
+              {error && <ErrorAlert>{error}</ErrorAlert>}
+
+              <Button
+                type="submit"
+                className="h-11 w-full sm:h-10"
+                disabled={isBusy}
+              >
+                {pendingAction === "send" ? (
+                  <>
+                    <Loader2 className="animate-spin" />
+                    Sending code…
+                  </>
+                ) : (
+                  <>
+                    Send verification code
+                    <ArrowRight />
+                  </>
+                )}
+              </Button>
+
+              <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                Only registered administrator and teacher emails can sign in.
+              </p>
+            </form>
+          </>
+        ) : (
+          <>
+            <AuthHeading
+              icon={MailCheck}
+              title="Check your email"
+              description={
+                <>
+                  We sent a {OTP_LENGTH}-digit code to:
+                  <span className="mt-2 flex w-fit max-w-full items-center rounded-md border border-card-border bg-muted/40 px-2.5 py-1.5 text-sm font-medium text-foreground">
+                    <span className="break-all">{email}</span>
+                  </span>
+                </>
+              }
+            />
+
+            <form
+              onSubmit={handleOtpSubmit}
+              className="mt-8 space-y-5"
+              noValidate
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="otp">Verification code</Label>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    Expires in {OTP_EXPIRY_MINUTES} min
+                  </span>
                 </div>
 
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
+                <OtpInput
+                  ref={otpRef}
+                  id="otp"
+                  value={otp}
+                  onChange={(value) => {
+                    setOtp(value);
+                    if (otpError) setOtpError("");
+                    if (error) setError("");
+                  }}
+                  length={OTP_LENGTH}
+                  disabled={isBusy}
+                  invalid={Boolean(otpError)}
+                  autoFocus
+                  describedBy={
+                    otpError ? "otp-hint otp-error" : "otp-hint"
+                  }
+                />
 
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={isLoading || otp.length !== 6}
+                <p
+                  id="otp-hint"
+                  className="text-center text-xs text-muted-foreground"
                 >
-                  {isLoading ? (
+                  Paste or type the {OTP_LENGTH}-digit code from your email.
+                </p>
+
+                {otpError && (
+                  <p
+                    id="otp-error"
+                    role="alert"
+                    className="flex items-start justify-center gap-1.5 text-center text-sm text-destructive"
+                  >
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{otpError}</span>
+                  </p>
+                )}
+              </div>
+
+              {info && (
+                <Alert variant="success" className="py-3">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <AlertDescription>{info}</AlertDescription>
+                </Alert>
+              )}
+
+              {error && <ErrorAlert>{error}</ErrorAlert>}
+
+              <Button
+                type="submit"
+                className="h-11 w-full sm:h-10"
+                disabled={isBusy || otp.length !== OTP_LENGTH}
+              >
+                {pendingAction === "verify" ? (
+                  <>
+                    <Loader2 className="animate-spin" />
+                    Verifying…
+                  </>
+                ) : (
+                  "Verify and sign in"
+                )}
+              </Button>
+
+              <div className="flex flex-col items-center gap-1 pt-1 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Didn&apos;t receive the code?
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResendOtp}
+                  disabled={isBusy || resendCooldown > 0}
+                  className="h-8 px-2 text-primary hover:text-primary"
+                >
+                  {pendingAction === "resend" ? (
                     <>
                       <Loader2 className="animate-spin" />
-                      Verifying...
+                      Sending…
                     </>
+                  ) : resendCooldown > 0 ? (
+                    `Resend in ${formatCooldown(resendCooldown)}`
                   ) : (
-                    "Verify & Sign In"
+                    "Resend code"
                   )}
                 </Button>
-
-                <div className="mt-6 space-y-4">
-                  <div className="text-center">
-                    <p className="text-sm text-muted-foreground">
-                      Didn&apos;t receive the code?{" "}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleResendOtp}
-                        disabled={isLoading || resendCooldown > 0}
-                      >
-                        {resendCooldown > 0
-                          ? `Resend in ${resendCooldown}s`
-                          : "Resend Code"}
-                      </Button>
-                    </p>
-                  </div>
-
-                  <div className="text-center">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleBackToEmail}
-                      disabled={isLoading}
-                      className="w-full"
-                    >
-                      <ArrowLeft className="w-4 h-4 mr-2" />
-                      Change Email
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-
-        <div className="text-center mt-8">
-          <p className="text-xs text-muted-foreground">
-            Student Attendance Tracking System
-          </p>
-        </div>
+              </div>
+            </form>
+          </>
+        )}
       </div>
-    </div>
+    </AuthShell>
   );
 }
