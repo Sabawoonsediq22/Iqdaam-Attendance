@@ -13,7 +13,8 @@ export interface StaffUser {
   email: string;
   name: string;
   role: string;
-  isApproved: boolean;
+  status: string;
+  isApproved: boolean; // Computed from status for backward compatibility
   avatar?: string;
   createdAt: string;
   /**
@@ -32,14 +33,19 @@ export interface StaffUser {
  * section itself, so the tab counts and the list are one request.
  */
 export function useUsers() {
-  return useQuery<StaffUser[]>({
+  return useQuery<StaffUser[], Error, StaffUser[]>({
     queryKey: ["/api/users"],
     queryFn: async () => {
       const res = await fetch("/api/users");
       if (!res.ok) throw new Error("Failed to fetch users");
-      const data = await res.json();
-      return data.users as StaffUser[];
+      const data = await res.json() as Array<StaffUser & { status: string }>;
+      // Transform status to isApproved for backward compatibility
+      return data.map((user) => ({
+        ...user,
+        isApproved: user.status === "active",
+      }));
     },
+    initialData: [] as StaffUser[],
     staleTime: 0,
     refetchOnMount: true,
     refetchOnWindowFocus: true,

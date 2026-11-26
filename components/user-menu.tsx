@@ -10,6 +10,7 @@ interface ExtendedUser {
   name: string;
   role: string;
   isApproved: boolean;
+  status: string;
   image?: string;
 }
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";

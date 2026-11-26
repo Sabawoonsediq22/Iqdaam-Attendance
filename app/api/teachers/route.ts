@@ -74,6 +74,7 @@ export async function GET() {
  * POST /api/teachers
  * Registers a teacher (admin only). Names are unique case-insensitively so
  * the same person cannot be recorded twice under different casing.
+ * Also creates a corresponding user account with teacher role for authentication.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -145,10 +146,58 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Check if a user account already exists with this email
+    let userAccount = null;
+    if (data.email) {
+      const existingUser = await db
+        .select({ id: users.id, email: users.email, status: users.status, role: users.role })
+        .from(users)
+        .where(eq(users.email, data.email.toLowerCase()))
+        .limit(1);
+
+      if (existingUser.length > 0) {
+        // User account exists - check if it's a teacher or admin
+        if (existingUser[0].role === "admin") {
+          return NextResponse.json(
+            { error: "An administrator account already exists with this email" },
+            { status: 409 }
+          );
+        }
+        // Teacher account exists - link it
+        userAccount = existingUser[0];
+      }
+    }
+
+    // Create teacher record
     const newTeachers = await db
       .insert(teachers)
       .values(data)
       .returning();
+
+    const teacher = newTeachers[0];
+
+    // Create or link user account
+    if (data.email && !userAccount) {
+      // Create new user account with teacher role - automatically active
+      const newUser = await db
+        .insert(users)
+        .values({
+          name: data.name,
+          email: data.email.toLowerCase(),
+          role: "teacher",
+          teacherId: teacher.id,
+          status: "active",
+        })
+        .returning();
+
+      userAccount = newUser[0];
+    } else if (data.email && userAccount) {
+      // Link existing user account to this teacher
+      await db
+        .update(users)
+        .set({ teacherId: teacher.id, role: "teacher", status: "active" })
+        .where(eq(users.id, userAccount.id));
+    }
 
     // Create notification for all admin users
     try {
@@ -160,10 +209,10 @@ export async function POST(request: NextRequest) {
       await createNotification(
         {
           ...notificationTemplates.teacherAdded(
-            newTeachers[0].name,
+            teacher.name,
             session.user.name
           ),
-          entityId: newTeachers[0].id,
+          entityId: teacher.id,
         },
         adminUsers.map((user) => user.id)
       );
@@ -171,7 +220,10 @@ export async function POST(request: NextRequest) {
       console.error("Failed to create notification for teacher creation:", error);
     }
 
-    return NextResponse.json(newTeachers[0], { status: 201 });
+    return NextResponse.json(
+      { ...teacher, userAccount: userAccount ? { id: userAccount.id, email: userAccount.email } : null },
+      { status: 201 }
+    );
   } catch (error) {
     // Backstop for race conditions on the unique constraints — name which
     // one actually failed so the message is not misleading.

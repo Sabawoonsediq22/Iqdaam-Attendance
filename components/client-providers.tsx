@@ -11,6 +11,7 @@ interface UserData {
   avatar?: string;
   role: string;
   isApproved: boolean;
+  status: string;
   createdAt: string;
 }
 

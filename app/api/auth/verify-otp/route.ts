@@ -1,13 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { passwordResetCodes } from "@/lib/schema";
-import { eq, and, gt } from "drizzle-orm";
+import { verifyOtp } from "@/lib/auth-otp";
 
 export async function POST(request: NextRequest) {
   try {
     const { email, code } = await request.json();
 
-    // Validate input
     if (!email || !code) {
       return NextResponse.json(
         { error: "Email and verification code are required" },
@@ -29,39 +26,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Find valid reset code
-    const resetCode = await db
-      .select()
-      .from(passwordResetCodes)
-      .where(
-        and(
-          eq(passwordResetCodes.email, email),
-          eq(passwordResetCodes.code, code),
-          eq(passwordResetCodes.isUsed, false),
-          gt(passwordResetCodes.expiresAt, new Date())
-        )
-      )
-      .limit(1);
+    const result = await verifyOtp(email, code);
 
-    if (resetCode.length === 0) {
+    if (!result.valid) {
       return NextResponse.json(
-        { error: "Invalid or expired verification code" },
+        { error: result.error },
         { status: 400 }
       );
     }
 
-    // Mark code as used
-    await db
-      .update(passwordResetCodes)
-      .set({ isUsed: true })
-      .where(eq(passwordResetCodes.id, resetCode[0].id));
+    const user = result.user;
 
     return NextResponse.json({
       message: "Code verified successfully",
-      valid: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        status: user.status,
+        image: user.avatar,
+      },
     });
   } catch (error) {
-    console.error("Verify code error:", error);
+    console.error("Verify OTP error:", error);
     return NextResponse.json(
       { error: "An error occurred. Please try again." },
       { status: 500 }

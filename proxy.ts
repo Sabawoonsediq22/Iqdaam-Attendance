@@ -20,16 +20,13 @@ const { auth } = (NextAuth as any)(authConfig);
  * Server-side route protection for page requests — the counterpart to the
  * API guards in lib/guard.ts.
  *
- * Until now, restricting teachers to /attendance was done with client-side
- * React redirects, which anyone could bypass by typing the URL. This proxy
- * runs before the layout on every page request and enforces the same rules
- * on the server:
- *
+ * This proxy runs before the layout on every page request and enforces rules:
  *   1. public paths (auth, pending-approval, landing) always pass;
  *   2. no session            -> /auth;
- *   3. unapproved account    -> /pending-approval;
- *   4. unknown/invalid role  -> /auth;
- *   5. teacher outside /attendance or /settings -> /attendance.
+ *   3. pending verification  -> /auth (user needs to verify OTP);
+ *   4. disabled account      -> /auth;
+ *   5. unknown/invalid role  -> /auth;
+ *   6. teacher outside /attendance or /settings -> /attendance.
  *
  * API routes are intentionally not matched: they authorize themselves
  * through lib/guard.ts (fresh database-backed role checks) and must return
@@ -49,9 +46,12 @@ export default auth((req: ProxyRequest) => {
     return NextResponse.redirect(url);
   }
 
-  if (session.user.isApproved === false) {
+  const userStatus = (session.user as { status?: string }).status ?? "active";
+  
+  // Redirect to auth if pending verification or disabled
+  if (userStatus === "pending_verification" || userStatus === "disabled") {
     const url = nextUrl.clone();
-    url.pathname = "/pending-approval";
+    url.pathname = "/auth";
     url.search = "";
     return NextResponse.redirect(url);
   }

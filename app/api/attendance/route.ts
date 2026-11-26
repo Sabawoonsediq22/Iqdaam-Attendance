@@ -18,7 +18,7 @@ import { createNotification, notificationTemplates } from "@/lib/notifications";
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

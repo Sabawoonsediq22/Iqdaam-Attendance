@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
       .select({
         id: users.id,
         email: users.email,
-        isApproved: users.isApproved,
+        status: users.status,
         role: users.role,
       })
       .from(users)
@@ -36,7 +36,8 @@ export async function POST(request: NextRequest) {
     const userData = user[0];
 
     return NextResponse.json({
-      isApproved: userData.isApproved,
+      isApproved: userData.status === "active",
+      status: userData.status,
       role: userData.role,
     });
   } catch (error) {

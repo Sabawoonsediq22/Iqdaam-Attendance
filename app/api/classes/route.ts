@@ -10,7 +10,7 @@ export async function GET() {
   try {
     const session = await auth();
 
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

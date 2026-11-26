@@ -8,32 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  Users,
-  MoreVertical,
-  CheckCircle,
-  XCircle,
-  Trash2,
-  Clock,
-  Crown,
-  ShieldOff,
-  Link2,
-  Unlink,
-} from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -41,6 +17,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Users,
+  MoreVertical,
+  CheckCircle,
+  Trash2,
+  Crown,
+  Link2,
+  Unlink,
+  Plus,
+  Loader2,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
@@ -79,6 +73,12 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // "Create user" dialog state
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [createEmail, setCreateEmail] = useState("");
+  const [createRole, setCreateRole] = useState<"admin" | "teacher">("admin");
+
   // "Link to teacher…" dialog: which account is being linked and the roster
   // record picked for it.
   const [linkTarget, setLinkTarget] = useState<StaffUser | null>(null);
@@ -102,41 +102,45 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
     (teacher) => !takenTeacherIds.has(teacher.id)
   );
 
-  const approveMutation = useMutation({
-    mutationFn: async ({ userId, approved }: { userId: string; approved: boolean }) => {
-      const res = await fetch("/api/users/approve", {
+  const createUserMutation = useMutation({
+    mutationFn: async ({ name, email, role }: { name: string; email: string; role: string }) => {
+      const res = await fetch("/api/users", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ userId, approved }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, role }),
       });
       if (!res.ok) {
         const error = await res.json();
-        throw new Error(error.error || "Failed to update user status");
+        throw new Error(error.error || "Failed to create user");
       }
-      const data = await res.json();
-      return { ...data, approved };
+      return res.json();
     },
     onSuccess: (data) => {
       toast.dismiss();
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/pending"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications/unread"] });
-
-      const actorName = (session?.user as SessionUser)?.name || "Admin";
-      if (data.approved) {
-        toast.success(`${actorName} approved ${data.user.name}`);
-      } else {
-        toast.success(`${actorName} rejected and deleted user`);
-      }
+      setIsCreateOpen(false);
+      setCreateName("");
+      setCreateEmail("");
+      setCreateRole("admin");
+      toast.success(data.message);
     },
     onError: (error) => {
       toast.dismiss();
-      toast.error(error.message || "Failed to update user status");
+      toast.error(error.message || "Failed to create user");
     },
   });
+
+  const handleCreateUser = () => {
+    if (!createName.trim() || !createEmail.trim()) return;
+    toast.loading("Creating user...");
+    createUserMutation.mutate({
+      name: createName.trim(),
+      email: createEmail.trim(),
+      role: createRole,
+    });
+  };
 
   const deleteMutation = useMutation({
     mutationFn: async (userId: string) => {
@@ -151,13 +155,11 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
     },
     onSuccess: (_data, userId) => {
       queryClient.invalidateQueries({ queryKey: ["/api/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/pending"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
       queryClient.invalidateQueries({ queryKey: ["/api/notifications/unread"] });
 
-      const deletedUser = users.find(u => u.id === userId);
       const actorName = (session?.user as SessionUser)?.name || "Admin";
-      toast.success(`${actorName} deleted ${deletedUser?.name}`);
+      toast.success(`${actorName} deleted ${userId}`);
 
       setIsDeleteModalOpen(false);
       setSelectedUser(null);
@@ -250,16 +252,6 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
     },
   });
 
-  const handleApprove = (userId: string) => {
-    toast.loading("Approving user...");
-    approveMutation.mutate({ userId, approved: true });
-  };
-
-  const handleReject = (userId: string) => {
-    toast.loading("Rejecting user...");
-    approveMutation.mutate({ userId, approved: false });
-  };
-
   const handleDelete = (user: StaffUser) => {
     setSelectedUser(user);
     setIsDeleteModalOpen(true);
@@ -311,22 +303,13 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
       .slice(0, 2);
   };
 
-  const getStatusBadge = (user: StaffUser) => {
-    if (user.isApproved) {
-      return (
-        <Badge variant="success">
-          <CheckCircle className="h-3 w-3 mr-1" />
-          Approved
-        </Badge>
-      );
-    } else {
-      return (
-        <Badge variant="warning">
-          <Clock className="h-3 w-3 mr-1" />
-          Pending
-        </Badge>
-      );
-    }
+  const getStatusBadge = () => {
+    return (
+      <Badge variant="success">
+        <CheckCircle className="h-3 w-3 mr-1" />
+        Active
+      </Badge>
+    );
   };
 
   const getRoleBadge = (role: string) => {
@@ -338,30 +321,8 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
   };
 
   const getUserActions = (user: StaffUser) => {
-    if (!user.isApproved) {
-      // Pending users: Approve and Reject
-      return (
-        <>
-          <DropdownMenuItem
-            onClick={() => handleApprove(user.id)}
-            disabled={approveMutation.isPending}
-            className="cursor-pointer"
-          >
-            <CheckCircle className="mr-2 text-success" />
-            Approve
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => handleReject(user.id)}
-            disabled={approveMutation.isPending}
-            className="cursor-pointer"
-          >
-            <XCircle className="mr-2 text-destructive" />
-            Reject
-          </DropdownMenuItem>
-        </>
-      );
-    } else if (user.role === "teacher") {
-      // Approved teachers: manage the roster link, upgrade, or delete
+    if (user.role === "teacher") {
+      // Teachers: manage the roster link, upgrade, or delete
       return (
         <>
           {user.teacherId ? (
@@ -400,25 +361,9 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
           </DropdownMenuItem>
         </>
       );
-    } else if (
-      user.role === "admin" &&
-      user.id !== (session?.user as SessionUser)?.id
-    ) {
-      // Approved admins other than yourself: demote back to teacher. Your own
-      // account is excluded — the server refuses self role changes anyway,
-      // and demoting the last admin is blocked there too.
-      return (
-        <DropdownMenuItem
-          onClick={() => handleRoleChange(user.id, "teacher")}
-          disabled={roleMutation.isPending}
-          className="cursor-pointer"
-        >
-          <ShieldOff className="mr-2 text-warning" />
-          Demote to Teacher
-        </DropdownMenuItem>
-      );
     }
-    // Your own admin account: no actions
+
+    // Admins cannot be demoted — no actions for admin accounts.
     return null;
   };
 
@@ -438,9 +383,15 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Users className="h-5 w-5" />
-            All Users
+          <CardTitle className="flex items-center gap-2 justify-between">
+            <span className="flex items-center gap-2">
+              <Users className="h-5 w-5" />
+              All Users
+            </span>
+            <Button size="sm" onClick={() => setIsCreateOpen(true)}>
+              <Plus className="h-4 w-4 mr-1" />
+              Create User
+            </Button>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -474,7 +425,7 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
                     </p>
                     <div className="flex items-center gap-2 mt-1">
                       {getRoleBadge(user.role)}
-                      {getStatusBadge(user)}
+                      {getStatusBadge()}
                     </div>
                     {user.role === "teacher" && (
                       <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
@@ -514,7 +465,7 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
         </CardContent>
       </Card>
 
-      <Dialog
+      <ResponsiveDialog
         open={linkTarget !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -522,59 +473,139 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
             setPickedTeacherId("");
           }
         }}
+        title="Link to teacher record"
+        description={
+          <>
+            {linkTarget?.name} will only see the classes assigned to the selected teacher record.
+          </>
+        }
+        contentClassName="sm:max-w-md"
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Link to teacher record</DialogTitle>
-            <DialogDescription>
-              {linkTarget?.name} will only see the classes assigned to the
-              selected teacher record.
-            </DialogDescription>
-          </DialogHeader>
+        <div className="space-y-2">
+          <label htmlFor="link-teacher" className="text-sm font-medium">
+            Teacher record
+          </label>
+          <Select value={pickedTeacherId} onValueChange={setPickedTeacherId}>
+            <SelectTrigger id="link-teacher" className="w-full">
+              <SelectValue placeholder="Select a teacher" />
+            </SelectTrigger>
+            <SelectContent>
+              {linkableTeachers.map((teacher) => (
+                <SelectItem key={teacher.id} value={teacher.id}>
+                  {teacher.name}
+                  {teacher.email ? ` — ${teacher.email}` : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {linkableTeachers.length === 0
+              ? "No free teacher records — create one in the Teachers tab first."
+              : "Only records not already linked to another account are offered."}
+          </p>
+        </div>
 
+        <div className="border-t pt-4 flex justify-end gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setLinkTarget(null);
+              setPickedTeacherId("");
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleConfirmLink}
+            disabled={!pickedTeacherId || linkMutation.isPending}
+          >
+            {linkMutation.isPending ? "Linking…" : "Link"}
+          </Button>
+        </div>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        title={
+          <span className="flex items-center gap-2">
+            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <Users className="h-4 w-4" />
+            </span>
+            <span>Create New User</span>
+          </span>
+        }
+        description="Create a new admin or teacher account. Admins will receive a verification code via email."
+        contentClassName="sm:max-w-md"
+      >
+        <div className="space-y-4">
           <div className="space-y-2">
-            <label htmlFor="link-teacher" className="text-sm font-medium">
-              Teacher record
-            </label>
-            <Select value={pickedTeacherId} onValueChange={setPickedTeacherId}>
-              <SelectTrigger id="link-teacher" className="w-full">
-                <SelectValue placeholder="Select a teacher" />
-              </SelectTrigger>
-              <SelectContent>
-                {linkableTeachers.map((teacher) => (
-                  <SelectItem key={teacher.id} value={teacher.id}>
-                    {teacher.name}
-                    {teacher.email ? ` — ${teacher.email}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              {linkableTeachers.length === 0
-                ? "No free teacher records — create one in the Teachers tab first."
-                : "Only records not already linked to another account are offered."}
-            </p>
+            <Label htmlFor="create-name">Name</Label>
+            <Input
+              id="create-name"
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              placeholder="Full name"
+            />
           </div>
 
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setLinkTarget(null);
-                setPickedTeacherId("");
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleConfirmLink}
-              disabled={!pickedTeacherId || linkMutation.isPending}
-            >
-              {linkMutation.isPending ? "Linking…" : "Link"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          <div className="space-y-2">
+            <Label htmlFor="create-email">Email</Label>
+            <Input
+              id="create-email"
+              type="email"
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="email@example.com"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="create-role">Role</Label>
+            <Select value={createRole} onValueChange={(v) => setCreateRole(v as "admin" | "teacher")}>
+              <SelectTrigger id="create-role">
+                <SelectValue placeholder="Select role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="admin">Admin</SelectItem>
+                <SelectItem value="teacher">Teacher</SelectItem>
+              </SelectContent>
+            </Select>
+            {createRole === "teacher" && (
+              <p className="text-xs text-muted-foreground">
+                Teacher must already exist in the Teachers tab with this email.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="border-t pt-4 flex justify-end gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setIsCreateOpen(false);
+              setCreateName("");
+              setCreateEmail("");
+              setCreateRole("admin");
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleCreateUser}
+            disabled={!createName.trim() || !createEmail.trim() || createUserMutation.isPending}
+          >
+            {createUserMutation.isPending ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              "Create"
+            )}
+          </Button>
+        </div>
+      </ResponsiveDialog>
 
       <DeleteConfirmationModal
         isOpen={isDeleteModalOpen}

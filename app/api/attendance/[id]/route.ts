@@ -9,7 +9,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const { id } = await params;
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -40,7 +40,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const { id } = await params;
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -95,7 +95,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   const { id } = await params;
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

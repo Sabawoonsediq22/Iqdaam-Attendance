@@ -52,12 +52,6 @@ export default function NotificationsPage() {
   const [filterType, setFilterType] = useState<string>("all");
   const [filterReadStatus, setFilterReadStatus] = useState<string>("all");
   const [filterDate, setFilterDate] = useState<string>("all");
-  const [approvingNotifications, setApprovingNotifications] = useState<
-    Set<string>
-  >(new Set());
-  const [rejectingNotifications, setRejectingNotifications] = useState<
-    Set<string>
-  >(new Set());
   const [markingAsRead, setMarkingAsRead] = useState<Set<string>>(new Set());
 
   const queryClient = useQueryClient();
@@ -119,98 +113,6 @@ export default function NotificationsPage() {
     },
     onError: () => {
       toast.error("Failed to mark all notifications as read");
-    },
-  });
-
-  const approveUserMutation = useMutation({
-    mutationFn: async ({
-      userId,
-      notificationId,
-    }: {
-      userId: string;
-      notificationId: string;
-    }) => {
-      const res = await fetch("/api/users/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, approved: true }),
-      });
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to approve user");
-      }
-      const data = await res.json();
-      return { data, notificationId };
-    },
-    onMutate: ({ notificationId }) => {
-      setApprovingNotifications((prev) => new Set(prev).add(notificationId));
-    },
-    onSuccess: ({ data, notificationId }) => {
-      // Mark notification as read
-      markAsReadMutation.mutate(notificationId);
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/notifications/unread"],
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/pending"] });
-      toast.success(`User ${data.user.name} approved successfully`);
-    },
-    onError: (error) => {
-      toast.error(error.message || "Failed to approve user");
-    },
-    onSettled: (data, error, { notificationId }) => {
-      setApprovingNotifications((prev) => {
-        const newSet = new Set(prev);
-        newSet.delete(notificationId);
-        return newSet;
-      });
-    },
-  });
-
-  const rejectUserMutation = useMutation({
-    mutationFn: async ({
-      userId,
-      notificationId,
-    }: {
-      userId: string;
-      notificationId: string;
-    }) => {
-      const res = await fetch("/api/users/approve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, approved: false }),
-      });
-      if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Failed to reject user");
-      }
-      const data = await res.json();
-      return { data, notificationId };
-    },
-    onMutate: ({ notificationId }) => {
-      setRejectingNotifications((prev) => new Set(prev).add(notificationId));
-    },
-    onSuccess: ({ notificationId }) => {
-      // Mark notification as read
-      markAsReadMutation.mutate(notificationId);
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/notifications/unread"],
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/users/pending"] });
-      toast.success("User rejected and deleted");
-    },
-    onError: (error) => {
-      toast.error(error.message || "Failed to reject user");
-    },
-    onSettled: (data, error, { notificationId }) => {
-      setRejectingNotifications((prev) => {
-        const newSet = new Set(prev);
-        newSet.delete(notificationId);
-        return newSet;
-      });
     },
   });
 
@@ -339,14 +241,6 @@ export default function NotificationsPage() {
     if (unreadCount > 0) {
       markAllAsReadMutation.mutate();
     }
-  };
-
-  const handleApproveUser = (userId: string, notificationId: string) => {
-    approveUserMutation.mutate({ userId, notificationId });
-  };
-
-  const handleRejectUser = (userId: string, notificationId: string) => {
-    rejectUserMutation.mutate({ userId, notificationId });
   };
 
   return (
@@ -520,56 +414,6 @@ export default function NotificationsPage() {
                         <p className="text-xs text-muted-foreground mt-3">
                           {formatDate(notification.createdAt)}
                         </p>
-                        {notification.entityType === "user" &&
-                          notification.action === "pending" &&
-                          notification.entityId &&
-                          !notification.isRead && (
-                            <div className="flex gap-2 mt-3">
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  handleApproveUser(
-                                    notification.entityId!,
-                                    notification.id
-                                  )
-                                }
-                                disabled={approvingNotifications.has(
-                                  notification.id
-                                )}
-                              >
-                                {approvingNotifications.has(notification.id) ? (
-                                  <Loader2 className="animate-spin" />
-                                ) : (
-                                  <CheckCircle />
-                                )}
-                                {approvingNotifications.has(notification.id)
-                                  ? "Approving..."
-                                  : "Approve"}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={() =>
-                                  handleRejectUser(
-                                    notification.entityId!,
-                                    notification.id
-                                  )
-                                }
-                                disabled={rejectingNotifications.has(
-                                  notification.id
-                                )}
-                              >
-                                {rejectingNotifications.has(notification.id) ? (
-                                  <Loader2 className="animate-spin" />
-                                ) : (
-                                  <XCircle />
-                                )}
-                                {rejectingNotifications.has(notification.id)
-                                  ? "Rejecting..."
-                                  : "Reject"}
-                              </Button>
-                            </div>
-                          )}
                       </div>
                       <div className="flex items-center gap-2 ml-0 md:ml-4">
                         {!notification.isRead && (

@@ -17,7 +17,7 @@ export async function GET(
   const { id } = await params;
   try {
     const session = await auth();
-    if (!session || !session.user.isApproved) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -63,7 +63,7 @@ export async function PATCH(
   try {
     const session = await auth();
 
-    if (!session) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -121,7 +121,7 @@ export async function DELETE(
   try {
     // Get the currently logged-in user
     const session = await auth();
-    if (!session || !session.user) {
+    if (!session || session.user.status !== "active") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

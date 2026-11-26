@@ -322,6 +322,8 @@ export const reportAttendance = pgTable("report_attendance", {
 // Relationships: One-to-many with userPreferences, referenced by reports.generatedBy, notifications.userId.
 // teacherId links a staff account to its teachers record (admins have none)
 // so relationships like "teacher of this class" can be authorized server-side.
+// OTP-based passwordless authentication: no password column.
+// status: 'pending_verification' (awaiting first OTP), 'active', 'disabled'
 export const users = pgTable(
   "users",
   {
@@ -330,7 +332,6 @@ export const users = pgTable(
       .default(sql`gen_random_uuid()`),
     name: text("name").notNull(),
     email: text("email").notNull().unique(),
-    password: text("password").notNull(),
     avatar: text("avatar"),
     role: text("role").notNull(), // 'admin', 'teacher'
     // Nullable — one user account per teacher record (unique index below);
@@ -338,7 +339,8 @@ export const users = pgTable(
     teacherId: varchar("teacher_id").references(() => teachers.id, {
       onDelete: "set null",
     }),
-    isApproved: boolean("is_approved").notNull().default(false),
+    status: text("status").notNull().default("active"),
+    lastLoginAt: timestamp("last_login_at"),
     createdAt: timestamp("created_at")
       .notNull()
       .default(sql`now()`),
@@ -351,6 +353,10 @@ export const users = pgTable(
     roleCheck: check(
       "users_role_check",
       sql`${table.role} in ('admin', 'teacher')`
+    ),
+    statusCheck: check(
+      "users_status_check",
+      sql`${table.status} in ('pending_verification', 'active', 'disabled')`
     ),
   })
 );
@@ -414,19 +420,23 @@ export const notifications = pgTable("notifications", {
   userId: varchar("user_id"), // For future multi-user support
 });
 
-// Relationships: References users.email (not foreign key)
-export const passwordResetCodes = pgTable("password_reset_codes", {
+// OTP codes for passwordless authentication (email-based login)
+// Separate from password_reset_codes to allow different policies (5-min expiry, single-use)
+export const loginOtpCodes = pgTable("login_otp_codes", {
   id: varchar("id")
     .primaryKey()
     .default(sql`gen_random_uuid()`),
   email: text("email").notNull(),
-  code: text("code").notNull(), // 6-digit numeric code
+  codeHash: text("code_hash").notNull(), // bcrypt hash of the 6-digit code
   expiresAt: timestamp("expires_at").notNull(),
   isUsed: boolean("is_used").notNull().default(false),
+  attempts: integer("attempts").notNull().default(0),
   createdAt: timestamp("created_at")
     .notNull()
     .default(sql`now()`),
-});
+}, (table) => ({
+  emailIdx: index("login_otp_codes_email_idx").on(table.email),
+}));
 
 // Relationships: Many-to-one with users
 export const userPreferences = pgTable("user_preferences", {
@@ -1105,17 +1115,16 @@ export const insertReportAttendanceSchema = createInsertSchema(
 });
 
 export const insertUserSchema = createInsertSchema(users, {
-  isApproved: (schema) => schema.optional().default(false),
   // Roles form a closed set — reject anything else at the API boundary
   // instead of trusting each caller to remember. Mirrors ROLES in lib/rbac.ts
   // and the users_role_check constraint in Postgres.
   role: () => z.enum(["admin", "teacher"]),
-  // Registration is the only place passwords are chosen; enforce the same
-  // minimum the sign-up form shows instead of trusting the client.
-  password: (schema) => schema.min(6, "Password must be at least 6 characters"),
+  // Status: active, disabled
+  status: () => z.enum(["active", "disabled"]).optional().default("active"),
 }).omit({
   id: true,
   createdAt: true,
+  lastLoginAt: true,
 });
 
 export const insertNotificationSchema = createInsertSchema(notifications).omit({
@@ -1123,8 +1132,8 @@ export const insertNotificationSchema = createInsertSchema(notifications).omit({
   createdAt: true,
 });
 
-export const insertPasswordResetCodeSchema = createInsertSchema(
-  passwordResetCodes
+export const insertLoginOtpCodeSchema = createInsertSchema(
+  loginOtpCodes
 ).omit({
   id: true,
   createdAt: true,
@@ -1502,11 +1511,6 @@ export type ReportAttendance = typeof reportAttendance.$inferSelect;
 
 export type InsertNotification = z.infer<typeof insertNotificationSchema>;
 export type Notification = typeof notifications.$inferSelect;
-
-export type InsertPasswordResetCode = z.infer<
-  typeof insertPasswordResetCodeSchema
->;
-export type PasswordResetCode = typeof passwordResetCodes.$inferSelect;
 
 export type InsertUserPreferences = z.infer<typeof insertUserPreferencesSchema>;
 export type UserPreferences = typeof userPreferences.$inferSelect;

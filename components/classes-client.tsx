@@ -84,6 +84,7 @@ interface ExtendedUser {
   name: string;
   role: string;
   isApproved: boolean;
+  status: string;
   image?: string;
 }
 

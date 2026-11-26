@@ -29,10 +29,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (approved) {
-      // Approve the user
+      // Approve the user - set status to active
       const updatedUser = await db
         .update(users)
-        .set({ isApproved: true })
+        .set({ status: "active" })
         .where(eq(users.id, userId))
         .returning();
 
@@ -70,7 +70,6 @@ export async function POST(request: NextRequest) {
           );
       } catch (error) {
         console.error("Failed to mark pending notification as read:", error);
-        // Continue with the approval process
       }
 
       // Create notification for all admin users
@@ -96,7 +95,7 @@ export async function POST(request: NextRequest) {
           email: updatedUser[0].email,
           name: updatedUser[0].name,
           role: updatedUser[0].role,
-          isApproved: updatedUser[0].isApproved,
+          status: updatedUser[0].status,
         }
       });
     } else {
@@ -118,7 +117,6 @@ export async function POST(request: NextRequest) {
       if (userToDelete[0].avatar) {
         try {
           const utapi = new UTApi();
-          // Extract file key from UploadThing URL
           const urlParts = userToDelete[0].avatar.split('/');
           const fileKey = urlParts[urlParts.length - 1];
 
@@ -128,7 +126,6 @@ export async function POST(request: NextRequest) {
           }
         } catch (error) {
           console.error("Failed to delete avatar from UploadThing:", error);
-          // Continue with user deletion even if avatar deletion fails
         }
       }
 
@@ -149,7 +146,6 @@ export async function POST(request: NextRequest) {
           );
       } catch (error) {
         console.error("Failed to mark pending notification as read:", error);
-        // Continue
       }
 
       // Create notification for all admin users

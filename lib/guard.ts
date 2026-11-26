@@ -19,7 +19,7 @@ import { isRole, type Role } from "@/lib/rbac";
  *     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
  *   }
  *
- * @returns true when the session exists, is approved and holds one of `roles`.
+ * @returns true when the session exists, is active and holds one of `roles`.
  */
 export async function hasRole(
   session: Session | null | undefined,
@@ -28,8 +28,9 @@ export async function hasRole(
 ): Promise<boolean> {
   if (!session?.user?.id) return false;
 
-  // An unapproved account must never pass, even with a stale admin token.
-  if (session.user.isApproved === false) return false;
+  // An inactive account must never pass, even with a stale admin token.
+  const sessionStatus = (session.user as { status?: string }).status ?? "active";
+  if (sessionStatus !== "active") return false;
 
   const claimRole = isRole(session.user.role) ? session.user.role : null;
   if (claimRole === null) return false;
@@ -39,14 +40,14 @@ export async function hasRole(
   }
 
   const rows = await db
-    .select({ role: users.role, isApproved: users.isApproved })
+    .select({ role: users.role, status: users.status })
     .from(users)
     .where(eq(users.id, session.user.id))
     .limit(1);
 
   // Deleted account: the JWT outlived the user — deny.
   if (rows.length === 0) return false;
-  if (rows[0].isApproved === false) return false;
+  if (rows[0].status !== "active") return false;
   if (!isRole(rows[0].role)) return false;
 
   return roles.includes(rows[0].role);
@@ -67,9 +68,9 @@ export async function hasRole(
 /**
  * What a session is allowed to reach.
  *
- * - `all`    — an approved admin: no filter.
- * - `teacher` — an approved teacher account linked to a roster record.
- * - `none`   — deny everything: no session, unapproved, unknown role, a
+ * - `all`    — an active admin: no filter.
+ * - `teacher` — an active teacher account linked to a roster record.
+ * - `none`   — deny everything: no session, inactive, unknown role, a
  *              deleted account, or a teacher account whose `users.teacherId`
  *              is NULL. Fail closed: an unlinked teacher sees an empty app
  *              rather than all classes.
@@ -90,17 +91,19 @@ export async function classScope(
   session: Session | null | undefined
 ): Promise<ClassScope> {
   if (!session?.user?.id) return { kind: "none" };
-  if (session.user.isApproved === false) return { kind: "none" };
+  
+  const sessionStatus = (session.user as { status?: string }).status ?? "active";
+  if (sessionStatus !== "active") return { kind: "none" };
 
   const rows = await db
-    .select({ role: users.role, isApproved: users.isApproved, teacherId: users.teacherId })
+    .select({ role: users.role, status: users.status, teacherId: users.teacherId })
     .from(users)
     .where(eq(users.id, session.user.id))
     .limit(1);
 
   if (rows.length === 0) return { kind: "none" };
   const row = rows[0];
-  if (row.isApproved === false) return { kind: "none" };
+  if (row.status !== "active") return { kind: "none" };
   if (!isRole(row.role)) return { kind: "none" };
 
   if (row.role === "admin") return { kind: "all" };
@@ -188,5 +191,3 @@ export function studentIdInScope(
       )
   );
 }
-
-

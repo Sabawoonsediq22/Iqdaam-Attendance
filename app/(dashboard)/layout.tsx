@@ -7,7 +7,7 @@ interface ExtendedUser {
   email: string;
   name: string;
   role: string;
-  isApproved: boolean;
+  status: string;
   image?: string;
 }
 
@@ -22,13 +22,10 @@ export default async function DashboardLayout({
     redirect('/auth');
   }
 
-  if (!(session.user as ExtendedUser)?.isApproved) {
-    redirect('/pending-approval');
+  const userStatus = (session.user as ExtendedUser)?.status ?? "active";
+  if (userStatus !== "active") {
+    redirect('/auth');
   }
-
-  // For teachers, redirect to attendance if accessing other routes
-  // But since this is layout, we can check pathname, but in server, pathname is not available directly.
-  // We'll handle this in client for now, or use middleware.
 
   const sessionWithExpires = {
     ...session,

@@ -32,6 +32,7 @@ interface ExtendedUser {
   name: string;
   role: string;
   isApproved: boolean;
+  status: string;
   image?: string;
 }
 
@@ -135,18 +136,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
     refetchInterval: 30000,
   });
 
-  // Pending users count
-  const { data: pendingUsersCount = 0 } = useQuery({
-    queryKey: ["/api/users/pending"],
-    queryFn: async () => {
-      const res = await fetch("/api/users/pending");
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return data.users?.length || 0;
-    },
-    refetchInterval: 30000,
-  });
-
   // Move focus into the drawer when it opens.
   const drawerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -163,13 +152,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
   const getBadge = (title: string) => {
     if (title === "Notifications") {
       return unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : null;
-    }
-    if (title === "Staff") {
-      return pendingUsersCount > 0
-        ? pendingUsersCount > 99
-          ? "99+"
-          : pendingUsersCount
-        : null;
     }
     return null;
   };

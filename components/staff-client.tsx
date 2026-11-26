@@ -47,9 +47,8 @@ export default function StaffClient() {
   // Both sections fetch these too — react-query dedupes by key, so the tab
   // counts and the lists below are a single request each.
   const { data: teachers = [] } = useTeachers();
-  const { data: users = [] } = useUsers();
-
-  const pendingCount = users.filter((user) => !user.isApproved).length;
+  const { data: users } = useUsers();
+  const usersData = users ?? [];
 
   const handleTabChange = (value: string) => {
     const next = value as StaffTab;
@@ -95,12 +94,7 @@ export default function StaffClient() {
           <TabsTrigger value="accounts" className="gap-2 py-2">
             <UserCheck className="h-4 w-4" />
             Accounts
-            <TabCount>{users.length}</TabCount>
-            {pendingCount > 0 && (
-              <span className="ml-1 rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-normal text-warning">
-                {pendingCount} pending
-              </span>
-            )}
+            <TabCount>{usersData.length}</TabCount>
           </TabsTrigger>
         </TabsList>
 

@@ -25,19 +25,19 @@ export const authConfig = {
     async jwt({ token, user }: { token: JWT; user?: User }) {
       if (user) {
         token.name = user.name;
-        token.role = user.role;
-        token.isApproved = user.isApproved;
+        token.role = (user as { role?: string }).role;
+        token.status = (user as { status?: string }).status ?? "active";
         token.image = user.image;
       }
       return token;
     },
     async session({ session, token }: { session: Session; token: JWT }) {
       if (token) {
-        session.user.id = token.sub;
+        session.user.id = token.sub!;
         session.user.name = token.name;
-        session.user.role = token.role;
-        session.user.isApproved = token.isApproved;
-        session.user.image = token.image;
+        session.user.role = token.role as string;
+        session.user.status = token.status as string;
+        session.user.image = token.image as string | null | undefined;
       }
       return session;
     },

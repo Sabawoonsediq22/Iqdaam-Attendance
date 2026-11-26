@@ -9,6 +9,7 @@ interface ExtendedUser {
   name: string;
   role: string;
   isApproved: boolean;
+  status: string;
   image?: string;
 }
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

@@ -16,7 +16,7 @@ export async function GET() {
       );
     }
 
-    // Get all unapproved users
+    // Get all unapproved users (status = pending_verification)
     const pendingUsers = await db
       .select({
         id: users.id,
@@ -26,7 +26,7 @@ export async function GET() {
         createdAt: users.createdAt,
       })
       .from(users)
-      .where(eq(users.isApproved, false));
+      .where(eq(users.status, "pending_verification"));
 
     return NextResponse.json({ users: pendingUsers });
   } catch (error) {

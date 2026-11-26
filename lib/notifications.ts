@@ -271,6 +271,15 @@ export const notificationTemplates = {
     action: "deleted",
   }),
 
+  userCreated: (userName: string, userEmail: string, role: string, actorName: string) => ({
+    title: "User Created",
+    message: `**${actorName}** created a new ${role} account for ${userName} (${userEmail}).`,
+    type: "success" as const,
+    entityType: "user" as const,
+    actorName,
+    action: "created",
+  }),
+
   // Both directions of a role change (promotion and demotion) — written
   // server-side by PATCH /api/users/[id] next to the role_audit_logs row.
   roleChanged: (
