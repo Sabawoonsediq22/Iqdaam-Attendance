@@ -111,7 +111,7 @@ import { format } from "date-fns";
 import { exportToCSV as exportToCSVUtil, exportToExcel as exportToExcelUtil, exportToPDF as exportToPDFUtil } from "@/lib/report-export";
 import { FinancialReportTab } from "@/components/reports/financial-report-tab";
 import { ExamReportTab } from "@/components/exams/exam-report-tab";
-import type { Student, Class } from "@/lib/schema";
+import type { PublicStudent, Class } from "@/lib/schema";
 
 interface ReportStudent {
   id: string;
@@ -175,7 +175,7 @@ interface ScheduledReport {
 }
 
 interface Props {
-  students: Student[];
+  students: PublicStudent[];
   classes: Class[];
 }
 

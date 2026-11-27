@@ -73,6 +73,7 @@ import {
   Clock,
   Edit,
   Hash,
+  KeyRound,
   Loader2,
   Mail,
   PencilIcon,
@@ -86,6 +87,9 @@ import {
   Wallet,
   Printer,
 } from "lucide-react";
+
+/** Student detail adds the generated portal credential to the public fields. */
+type StudentProfile = Student & { portalPassword?: string | null };
 
 /** A fee row as returned by GET /api/fees?studentId= (dates are strings). */
 type FeeWithDetails = {
@@ -213,6 +217,17 @@ export default function StudentProfilePage() {
   } = useQuery<Student[]>({ queryKey: ["/api/students"] });
 
   const student = students.find((item) => item.id === id);
+
+  // The credential is only returned by the detail endpoint, not the list.
+  const { data: studentDetail } = useQuery<StudentProfile>({
+    queryKey: ["/api/students", id, "detail"],
+    enabled: Boolean(student),
+    queryFn: async () => {
+      const res = await fetch(`/api/students/${id}`);
+      if (!res.ok) throw new Error("Failed to fetch student details");
+      return res.json();
+    },
+  });
 
   const { data: classes = [], isLoading: classesLoading } = useQuery<
     ClassWithTeacher[]
@@ -657,6 +672,17 @@ export default function StudentProfilePage() {
               ) : (
                 <span className="italic text-muted-foreground">
                   Not assigned
+                </span>
+              )}
+            </DetailRow>
+            <DetailRow icon={KeyRound} label="Portal password">
+              {studentDetail?.portalPassword ? (
+                <span className="font-mono text-sm">
+                  {studentDetail.portalPassword}
+                </span>
+              ) : (
+                <span className="italic text-muted-foreground">
+                  Not generated
                 </span>
               )}
             </DetailRow>

@@ -1,9 +1,9 @@
 import ReportsClient from "@/components/reports-client";
 import { storage } from "@/lib/storage";
-import type { Student, Class } from "@/lib/schema";
+import type { PublicStudent, Class } from "@/lib/schema";
 
 export default async function ReportsPage() {
-  const students: Student[] = await storage.getAllStudents();
+  const students: PublicStudent[] = await storage.getAllStudents();
   const classes: Class[] = await storage.getAllClasses();
 
   return (

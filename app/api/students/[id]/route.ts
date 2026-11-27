@@ -6,7 +6,8 @@ import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
 import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
 import { db } from "@/lib/db";
-import { students } from "@/lib/schema";
+import { publicStudentColumns, students, toPublicStudent } from "@/lib/schema";
+import { decryptPortalPassword } from "@/lib/student-auth";
 import { and, eq } from "drizzle-orm";
 
 export async function GET(
@@ -21,7 +22,15 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const student = await storage.getStudent(id);
+    const studentRows = await db
+      .select({
+        ...publicStudentColumns,
+        portalPasswordEncrypted: students.portalPasswordEncrypted,
+      })
+      .from(students)
+      .where(eq(students.id, id))
+      .limit(1);
+    const student = studentRows[0];
     if (!student) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
@@ -45,7 +54,12 @@ export async function GET(
       }
     }
 
-    return NextResponse.json(student);
+    // Only the decrypted credential is exposed; never the stored ciphertext.
+    const { portalPasswordEncrypted, ...publicStudent } = student;
+    return NextResponse.json({
+      ...publicStudent,
+      portalPassword: decryptPortalPassword(portalPasswordEncrypted),
+    });
   } catch {
     return NextResponse.json(
       { error: "Failed to fetch student" },
@@ -78,6 +92,10 @@ export async function PATCH(
     // assigned on their next update instead of keeping an empty ID.
     const updates = { ...body };
     delete updates.studentId;
+    // Portal credentials are generated at creation and immutable afterwards.
+    delete updates.portalPasswordHash;
+    delete updates.portalPasswordEncrypted;
+    delete updates.portalPasswordUpdatedAt;
     if (!existingStudent.studentId?.trim()) {
       updates.studentId = await nextAvailableStudentId();
     }
@@ -102,7 +120,7 @@ export async function PATCH(
       console.error("Failed to create notification for student update:", error);
     }
 
-    return NextResponse.json(updated);
+    return NextResponse.json(toPublicStudent(updated));
   } catch {
     return NextResponse.json(
       { error: "Failed to update student" },

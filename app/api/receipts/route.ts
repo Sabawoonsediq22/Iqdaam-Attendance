@@ -10,7 +10,18 @@ import {
   users,
   programs,
 } from "@/lib/schema";
+import { decryptPortalPassword } from "@/lib/student-auth";
 import { eq, desc } from "drizzle-orm";
+
+/** Adds the printable credential without leaking its ciphertext to clients. */
+function withPortalPassword<T extends { portalPasswordEncrypted: string | null }>(
+  rows: T[]
+) {
+  return rows.map(({ portalPasswordEncrypted, ...row }) => ({
+    ...row,
+    portalPassword: decryptPortalPassword(portalPasswordEncrypted),
+  }));
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -44,6 +55,7 @@ export async function GET(request: NextRequest) {
         studentCode: students.studentId,
         studentAvatar: students.avatar,
         studentGender: students.gender,
+        portalPasswordEncrypted: students.portalPasswordEncrypted,
         classId: fees.classId,
         className: classes.name,
         programName: programs.name,
@@ -66,11 +78,11 @@ export async function GET(request: NextRequest) {
 
     if (feeId) {
       const data = await baseQuery.where(eq(receipts.feeId, feeId));
-      return NextResponse.json(data);
+      return NextResponse.json(withPortalPassword(data));
     }
     if (studentId) {
       const data = await baseQuery.where(eq(fees.studentId, studentId));
-      return NextResponse.json(data);
+      return NextResponse.json(withPortalPassword(data));
     }
 
     return NextResponse.json({ error: "feeId or studentId is required" }, { status: 400 });

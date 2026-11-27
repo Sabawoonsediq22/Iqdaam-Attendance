@@ -3,11 +3,20 @@ import { auth } from "@/lib/auth";
 import { canAccessClass, classScope, studentIdInScope } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { students, studentClasses, classes, fees } from "@/lib/schema";
-import { insertStudentWithClassSchema } from "@/lib/schema";
+import {
+  insertStudentWithClassSchema,
+  publicStudentColumns,
+  toPublicStudent,
+} from "@/lib/schema";
 import type { Student } from "@/lib/schema";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
 import { uniqueViolationConstraint } from "@/lib/pg-errors";
+import {
+  encryptPortalPassword,
+  generatePortalPassword,
+  hashStudentPassword,
+} from "@/lib/student-auth";
 import { eq } from "drizzle-orm";
 
 export async function GET(request: NextRequest) {
@@ -60,7 +69,7 @@ export async function GET(request: NextRequest) {
       // Teachers additionally only see students enrolled in their classes.
       const scoped = studentIdInScope(students.id, scope);
       const allStudents = await db
-        .select()
+        .select(publicStudentColumns)
         .from(students)
         .where(scoped);
       return NextResponse.json(allStudents);
@@ -92,6 +101,15 @@ export async function POST(request: NextRequest) {
     }
     const { classId, ...studentData } = result.data;
 
+    // Every new student gets portal credentials automatically. The hash is
+    // used for sign-in; the encrypted copy lets staff reprint it on receipts.
+    const portalPassword = generatePortalPassword();
+    const credentials = {
+      portalPasswordHash: await hashStudentPassword(portalPassword),
+      portalPasswordEncrypted: encryptPortalPassword(portalPassword),
+      portalPasswordUpdatedAt: new Date(),
+    };
+
     // Student IDs are assigned by the system (the form field is read-only),
     // so whatever came in is replaced with a fresh `STU-XXXXXX` value. If the
     // unique constraint ever trips (two inserts racing on the same random
@@ -101,7 +119,10 @@ export async function POST(request: NextRequest) {
     for (let attempt = 0; attempt < 3 && newStudent.length === 0; attempt++) {
       studentData.studentId = await nextAvailableStudentId();
       try {
-        newStudent = await db.insert(students).values(studentData).returning();
+        newStudent = await db
+          .insert(students)
+          .values({ ...studentData, ...credentials })
+          .returning();
       } catch (error) {
         const collidedOnId =
           uniqueViolationConstraint(error)?.includes("student_id") ?? false;
@@ -165,7 +186,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json(newStudent[0], { status: 201 });
+    // The plaintext is returned exactly once, for the "Add Student" dialog.
+    return NextResponse.json(
+      { ...toPublicStudent(newStudent[0]), portalPassword },
+      { status: 201 }
+    );
   } catch (error) {
     console.error("Create student error:", error);
     return NextResponse.json(

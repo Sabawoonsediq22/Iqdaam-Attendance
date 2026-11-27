@@ -146,7 +146,43 @@ export const students = pgTable("students", {
   gender: text("gender").notNull(),
   email: text("email"),
   avatar: text("avatar"),
+  // Student ID + password portal sign-in. Admin-managed; never client-settable.
+  portalPasswordHash: text("portal_password_hash"),
+  // Encrypted copy so staff can reprint the credential on a fee receipt.
+  portalPasswordEncrypted: text("portal_password_encrypted"),
+  portalPasswordUpdatedAt: timestamp("portal_password_updated_at"),
 });
+
+/**
+ * Student columns that are safe to return to a client. The portal password
+ * hash must never be selected into an API response.
+ */
+export const publicStudentColumns = {
+  id: students.id,
+  studentId: students.studentId,
+  name: students.name,
+  fatherName: students.fatherName,
+  phone: students.phone,
+  gender: students.gender,
+  email: students.email,
+  avatar: students.avatar,
+};
+
+/** Strip portal auth fields from a full student row before returning it. */
+export function toPublicStudent(student: typeof students.$inferSelect) {
+  return {
+    id: student.id,
+    studentId: student.studentId,
+    name: student.name,
+    fatherName: student.fatherName,
+    phone: student.phone,
+    gender: student.gender,
+    email: student.email,
+    avatar: student.avatar,
+  };
+}
+
+export type PublicStudent = ReturnType<typeof toPublicStudent>;
 
 // Relationships: Junction table for many-to-many between students and classes
 export const studentClasses = pgTable(
@@ -437,6 +473,50 @@ export const loginOtpCodes = pgTable("login_otp_codes", {
 }, (table) => ({
   emailIdx: index("login_otp_codes_email_idx").on(table.email),
 }));
+
+// Opaque bearer sessions for the student portal. Kept separate from NextAuth
+// staff sessions so student sign-in never grants dashboard access.
+export const studentSessions = pgTable(
+  "student_sessions",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    studentId: varchar("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    revokedAt: timestamp("revoked_at"),
+    createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  },
+  (table) => ({
+    studentIdx: index("student_sessions_student_idx").on(table.studentId),
+  })
+);
+
+/**
+ * Student OTPs are stored separately from staff login codes. Sharing the staff
+ * table would let one portal request invalidate a teacher's login code (and
+ * vice versa) because both are keyed by email.
+ */
+export const studentOtpCodes = pgTable(
+  "student_otp_codes",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    email: text("email").notNull(),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    isUsed: boolean("is_used").notNull().default(false),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    emailIdx: index("student_otp_codes_email_idx").on(table.email),
+  })
+);
 
 // Relationships: Many-to-one with users
 export const userPreferences = pgTable("user_preferences", {
@@ -1088,6 +1168,25 @@ export const insertStudentSchema = createInsertSchema(students, {
   studentId: (schema) => schema.optional(),
 }).omit({
   id: true,
+  // Portal credentials are managed only by the dedicated admin route.
+  portalPasswordHash: true,
+  portalPasswordEncrypted: true,
+  portalPasswordUpdatedAt: true,
+});
+
+/** Student portal auth payloads, validated at the API boundary. */
+export const studentPasswordLoginSchema = z.object({
+  studentId: z.string().trim().min(1, "Student ID is required"),
+  password: z.string().min(1, "Password is required"),
+});
+
+export const studentEmailLoginSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address"),
+});
+
+export const studentVerifyCodeSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address"),
+  code: z.string().regex(/^\d{6}$/, "Code must be 6 digits"),
 });
 
 export const insertStudentClassSchema = createInsertSchema(studentClasses).omit(

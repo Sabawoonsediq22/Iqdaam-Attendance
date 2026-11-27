@@ -32,6 +32,7 @@ export type ReceiptDetails = {
   studentName: string;
   fatherName?: string | null;
   studentCode?: string | null;
+  portalPassword?: string | null;
   studentAvatar?: string | null;
   studentGender?: string | null;
   className: string;
@@ -89,6 +90,10 @@ function ReceiptPaper({ receipt }: { receipt: ReceiptDetails }) {
       <div className="space-y-0.5">
         <div className="flex justify-between gap-2"><span>Date:</span><span>{formatReceiptDate(receipt.createdAt)}</span></div>
         {receipt.studentCode && <div>Student ID: {receipt.studentCode}</div>}
+        {receipt.portalPassword && (
+          <div>Password: {receipt.portalPassword}
+          </div>
+        )}
         <div>Student Name: {receipt.studentName}</div>
         {receipt.fatherName && <div>Father&apos;s Name: {receipt.fatherName}</div>}
         <div>Class: {receipt.className}</div>

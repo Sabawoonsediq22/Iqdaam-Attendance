@@ -10,6 +10,7 @@ import {
   users,
   programs,
 } from "@/lib/schema";
+import { decryptPortalPassword } from "@/lib/student-auth";
 import { eq } from "drizzle-orm";
 
 export async function GET(
@@ -44,6 +45,7 @@ export async function GET(
         studentCode: students.studentId,
         studentAvatar: students.avatar,
         studentGender: students.gender,
+        portalPasswordEncrypted: students.portalPasswordEncrypted,
         classId: fees.classId,
         className: classes.name,
         programName: programs.name,
@@ -68,7 +70,13 @@ export async function GET(
     if (!data[0]) {
       return NextResponse.json({ error: "Receipt not found" }, { status: 404 });
     }
-    return NextResponse.json(data[0]);
+
+    // Send the decrypted credential, never the ciphertext, to the receipt UI.
+    const { portalPasswordEncrypted, ...receipt } = data[0];
+    return NextResponse.json({
+      ...receipt,
+      portalPassword: decryptPortalPassword(portalPasswordEncrypted),
+    });
   } catch (error) {
     console.error("Get receipt error:", error);
     return NextResponse.json({ error: "Failed to fetch receipt" }, { status: 500 });

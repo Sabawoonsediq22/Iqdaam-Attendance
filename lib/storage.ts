@@ -2,6 +2,7 @@ import {
   type Class,
   type InsertClass,
   type Student,
+  type PublicStudent,
   type InsertStudent,
   type Attendance,
   type InsertAttendance,
@@ -10,6 +11,7 @@ import {
   type StudentClass,
   classes,
   students,
+  publicStudentColumns,
   attendance,
   notifications,
   studentClasses,
@@ -43,9 +45,9 @@ export interface IStorage {
   ): Promise<Class | undefined>;
   deleteClass(id: string): Promise<boolean>;
 
-  getStudent(id: string): Promise<Student | undefined>;
-  getStudentsByClass(classId: string): Promise<Student[]>;
-  getAllStudents(): Promise<Student[]>;
+  getStudent(id: string): Promise<PublicStudent | undefined>;
+  getStudentsByClass(classId: string): Promise<PublicStudent[]>;
+  getAllStudents(): Promise<PublicStudent[]>;
   getAllStudentClasses(): Promise<StudentClass[]>;
   createStudent(student: InsertStudent): Promise<Student>;
   updateStudent(
@@ -121,16 +123,16 @@ export class DrizzleStorage implements IStorage {
     return result.length > 0;
   }
 
-  async getStudent(id: string): Promise<Student | undefined> {
+  async getStudent(id: string): Promise<PublicStudent | undefined> {
     const result = await getDb()
-      .select()
+      .select(publicStudentColumns)
       .from(students)
       .where(eq(students.id, id))
       .limit(1);
     return result[0];
   }
 
-  async getStudentsByClass(classId: string): Promise<Student[]> {
+  async getStudentsByClass(classId: string): Promise<PublicStudent[]> {
     const result = await getDb()
       .select({
         id: students.id,
@@ -148,8 +150,8 @@ export class DrizzleStorage implements IStorage {
     return result;
   }
 
-  async getAllStudents(): Promise<Student[]> {
-    return await getDb().select().from(students);
+  async getAllStudents(): Promise<PublicStudent[]> {
+    return await getDb().select(publicStudentColumns).from(students);
   }
 
   async getAllStudentClasses(): Promise<StudentClass[]> {
