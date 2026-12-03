@@ -23,7 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { useTheme } from "@/hooks/use-theme";
 import { useState, useRef, useEffect } from "react";
-import { User, Mail, Shield, Moon, Sun, Bell, Camera, AlertTriangle, Trash2, Loader2, Eye, EyeOff } from "lucide-react";
+import { User, Mail, Shield, Moon, Sun, Bell, Camera, AlertTriangle, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { signOut } from "next-auth/react";
 import { Loader } from "@/components/loader";
@@ -49,11 +49,6 @@ export default function SettingsPage() {
   const [isCropperOpen, setIsCropperOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [name, setName] = useState(userData?.name || "");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { startUpload } = useUploadThing("imageUploader");
@@ -172,47 +167,6 @@ export default function SettingsPage() {
       toast.error(error instanceof Error ? error.message : "Failed to save preferences");
     } finally {
       setIsSavingPreferences(false);
-    }
-  };
-
-  const handleChangePassword = async () => {
-    if (!session?.user?.id) return;
-
-    if (!currentPassword || !newPassword) {
-      toast.error("Please fill in both current and new password fields");
-      return;
-    }
-
-    if (newPassword.length < 6) {
-      toast.error("New password must be at least 6 characters long");
-      return;
-    }
-
-    setIsChangingPassword(true);
-    try {
-      const response = await fetch(`/api/users/${session.user.id}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-        }),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to change password");
-      }
-
-      toast.success("Password changed successfully!");
-      setCurrentPassword("");
-      setNewPassword("");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to change password");
-    } finally {
-      setIsChangingPassword(false);
     }
   };
 
@@ -561,86 +515,6 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </div>
-
-      {/* Account Security */}
-      <Card className="border-warning/30">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <div className="p-2 rounded-lg bg-warning/10">
-              <Shield className="h-5 w-5 text-warning" />
-            </div>
-            Account Security
-          </CardTitle>
-          <CardDescription>
-            Manage your account security settings
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2">
-           <div className="space-y-2">
-             <Label htmlFor="current-password">Current Password</Label>
-             <div className="relative">
-               <Input
-                 id="current-password"
-                 type={showCurrentPassword ? "text" : "password"}
-                 value={currentPassword}
-                 onChange={(e) => setCurrentPassword(e.target.value)}
-                 placeholder="Enter current password"
-                 className="pr-10"
-               />
-               <button
-                 type="button"
-                 className="absolute inset-y-0 right-0 pr-3 flex items-center"
-                 onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-               >
-                 {showCurrentPassword ? (
-                   <EyeOff className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                 ) : (
-                   <Eye className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                 )}
-               </button>
-             </div>
-           </div>
-
-           <div className="space-y-2">
-             <Label htmlFor="new-password">New Password</Label>
-             <div className="relative">
-               <Input
-                 id="new-password"
-                 type={showNewPassword ? "text" : "password"}
-                 value={newPassword}
-                 onChange={(e) => setNewPassword(e.target.value)}
-                 placeholder="Enter new password"
-                 className="pr-10"
-               />
-               <button
-                 type="button"
-                 className="absolute inset-y-0 right-0 pr-3 flex items-center"
-                 onClick={() => setShowNewPassword(!showNewPassword)}
-               >
-                 {showNewPassword ? (
-                   <EyeOff className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                 ) : (
-                   <Eye className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                 )}
-               </button>
-             </div>
-           </div>
-         </div>
-
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto hover:bg-warning/10 hover:border-warning/30 transition-colors"
-            onClick={handleChangePassword}
-            disabled={isChangingPassword}
-          >
-            <Shield className="h-4 w-4 mr-2" />
-            {isChangingPassword ? (
-              <><Loader2 className="h-4 w-4 animate-spin mr-2" />Changing...</>
-            ) : "Change Password"}
-          </Button>
-        </CardContent>
-      </Card>
 
       {/* Danger Zone */}
       <Card className="border-destructive/50">

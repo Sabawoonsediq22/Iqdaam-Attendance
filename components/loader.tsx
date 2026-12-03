@@ -700,8 +700,8 @@ function ReportsSkeleton() {
   );
 }
 
-/* Settings: 2-column Profile + Preferences row, then Account Security and
-   Danger Zone cards — page heading above is static */
+/* Settings: 2-column Profile + Preferences row, then Danger Zone card —
+   page heading above is static */
 function SettingsSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
@@ -753,23 +753,6 @@ function SettingsSkeleton() {
             ))}
           </div>
         </div>
-      </div>
-
-      {/* Account Security (warning border) */}
-      <div className="rounded-xl border border-warning/30 bg-card p-4 sm:p-6">
-        <div className="space-y-2 pb-4">
-          <SkeletonBlock className="h-4 w-40 rounded-lg" />
-          <SkeletonBlock className="h-3 w-72 max-w-full rounded-full" />
-        </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          {[0, 1].map((i) => (
-            <div key={i} className="space-y-2">
-              <SkeletonBlock className="h-3 w-28 rounded-full" />
-              <SkeletonBlock className="h-10 w-full rounded-lg" />
-            </div>
-          ))}
-        </div>
-        <SkeletonBlock className="mt-4 h-10 w-36 rounded-lg" />
       </div>
 
       {/* Danger Zone (destructive border) */}
