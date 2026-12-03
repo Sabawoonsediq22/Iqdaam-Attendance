@@ -3,12 +3,13 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
-import { exams } from "@/lib/schema";
+import { exams, examResults } from "@/lib/schema";
 import {
   ExamServiceError,
   publishExamResults,
 } from "@/lib/exams/service";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 /**
  * POST /api/exams/[id]/results/publish
@@ -39,17 +40,34 @@ export async function POST(
           .select({ title: exams.title })
           .from(exams)
           .where(eq(exams.id, id));
-        if (exam && published.notifyUserIds.length > 0) {
-          await createNotification(
-            {
-              ...notificationTemplates.examResultsPublished(
-                exam.title,
-                session.user.name
-              ),
-              entityId: id,
-            },
-            published.notifyUserIds
-          );
+        if (exam) {
+          if (published.notifyUserIds.length > 0) {
+            await createNotification(
+              {
+                ...notificationTemplates.examResultsPublished(
+                  exam.title,
+                  session.user.name
+                ),
+                entityId: id,
+              },
+              published.notifyUserIds
+            );
+          }
+
+          const resultStudents = await db
+            .select({ studentId: examResults.studentId })
+            .from(examResults)
+            .where(eq(examResults.examId, id));
+
+          for (const { studentId } of resultStudents) {
+            await sendStudentPush({
+              studentId,
+              title: "Exam result published",
+              body: `Results for ${exam.title} are now available.`,
+              target: "result",
+              targetId: id,
+            });
+          }
         }
       } catch (error) {
         console.error("Failed to create publication notification:", error);

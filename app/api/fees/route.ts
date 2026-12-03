@@ -5,6 +5,7 @@ import { fees, students, classes, teachers } from "@/lib/schema";
 import { insertFeeSchema } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush } from "@/lib/push-notifications";
 import { createReceiptRecord } from "@/lib/receipts";
 
 type FeeWithDetails = {
@@ -183,6 +184,13 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      await sendStudentPush({
+        studentId,
+        title: "Fee record updated",
+        body: "Your fee details changed. Open Attendly to review them.",
+        target: "fees",
+      });
+
       return NextResponse.json({ ...updated, receipt }, { status: 200 });
     } else {
       // Create new fee
@@ -245,6 +253,13 @@ export async function POST(request: NextRequest) {
           entityId: created.id,
         });
       }
+
+      await sendStudentPush({
+        studentId,
+        title: "New fee record",
+        body: "A fee record was added to your account. Open Attendly to review it.",
+        target: "fees",
+      });
 
       return NextResponse.json({ ...created, receipt }, { status: 201 });
     }

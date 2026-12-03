@@ -74,6 +74,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "baseline-browser-mapping": "^2.11.41",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.6",
     "eslint": "^9",

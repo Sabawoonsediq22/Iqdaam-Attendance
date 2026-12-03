@@ -14,6 +14,7 @@ import {
 } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 export async function GET(request: NextRequest) {
   try {
@@ -114,6 +115,13 @@ export async function POST(request: NextRequest) {
         error
       );
     }
+
+    await sendStudentPush({
+      studentId: newAttendance.studentId,
+      title: "Attendance recorded",
+      body: `Your attendance for ${date} was recorded in ${className}.`,
+      target: "attendance",
+    });
 
     return NextResponse.json(newAttendance, { status: 201 });
   } catch {

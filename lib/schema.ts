@@ -493,6 +493,23 @@ export const studentSessions = pgTable(
   })
 );
 
+/** Expo push tokens registered by the student portal. */
+export const studentPushTokens = pgTable(
+  "student_push_tokens",
+  {
+    id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+    studentId: varchar("student_id")
+      .notNull()
+      .references(() => students.id, { onDelete: "cascade" }),
+    token: text("token").notNull().unique(),
+    platform: varchar("platform").notNull(),
+    createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  },
+  (table) => ({
+    studentIdx: index("student_push_tokens_student_idx").on(table.studentId),
+  })
+);
+
 /**
  * Student OTPs are stored separately from staff login codes. Sharing the staff
  * table would let one portal request invalidate a teacher's login code (and
