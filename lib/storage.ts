@@ -16,20 +16,15 @@ import {
   notifications,
   studentClasses,
 } from "./schema";
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { db } from "./db";
 import { eq, and, sql, SQL } from "drizzle-orm";
 
-let db: ReturnType<typeof drizzle> | null = null;
-
+/**
+ * All storage reads and writes share the application's single `pg` pool
+ * (lib/db.ts). This module used to create a second postgres-js client, which
+ * doubled the connection pool and could exhaust Postgres under load.
+ */
 function getDb() {
-  if (!db) {
-    if (!process.env.DATABASE_URL) {
-      throw new Error("DATABASE_URL environment variable is required");
-    }
-    const client = postgres(process.env.DATABASE_URL);
-    db = drizzle(client);
-  }
   return db;
 }
 

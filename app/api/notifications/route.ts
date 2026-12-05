@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { storage } from "@/lib/storage";
 import { insertNotificationSchema } from "@/lib/schema";
 
@@ -24,6 +25,12 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
    try {
+     const session = await auth();
+
+     if (!session || !(await hasRole(session, ["admin"]))) {
+       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+     }
+
      const body = await request.json();
      const result = insertNotificationSchema.safeParse(body);
      if (!result.success) {

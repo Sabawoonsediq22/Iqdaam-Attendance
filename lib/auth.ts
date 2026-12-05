@@ -1,7 +1,5 @@
 import NextAuth from "next-auth";
-import { db } from "@/lib/db";
-import { users } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { verifyOtp } from "@/lib/auth-otp";
 import { authConfig } from "@/lib/auth.config";
 
 // Custom OTP provider for passwordless authentication
@@ -27,29 +25,16 @@ function OtpProvider() {
         return null;
       }
 
-      // Find user by email
-      const user = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, normalizedEmail))
-        .limit(1);
-
-      if (user.length === 0) {
+      // Authoritative check: verify the hashed code from the database and
+      // consume it. The credentials endpoint is public, so trusting an earlier
+      // client-side verification would let anyone sign in with a guessed code.
+      const result = await verifyOtp(normalizedEmail, code);
+      if (!result.valid) {
         return null;
       }
 
-      const foundUser = user[0];
+      const foundUser = result.user;
 
-      // Check if account is active
-      if (foundUser.status === "disabled") {
-        return null;
-      }
-
-      // Verify OTP by checking the login_otp_codes table
-      // This is done via the verify-otp API route, so we trust the token
-      // The actual OTP verification happens before calling signIn
-      // Here we just return the user if they exist and are active
-      
       return {
         id: foundUser.id,
         email: foundUser.email,

@@ -1,5 +1,5 @@
 import { hash, compare } from "bcryptjs";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { loginOtpCodes, users } from "@/lib/schema";
 import {
@@ -57,19 +57,24 @@ export async function createOtp(email: string): Promise<string> {
   return otp;
 }
 
+type OtpLookup =
+  | {
+      ok: true;
+      record: typeof loginOtpCodes.$inferSelect;
+      user: typeof users.$inferSelect;
+    }
+  | { ok: false; error: string };
+
 /**
- * Verify an OTP for the given email
- * Returns { valid: true, user } on success
- * Returns { valid: false, error } on failure
+ * Shared OTP validation. Counts a failed attempt but never marks the code
+ * used — the caller decides whether this is a pre-flight check or the real
+ * sign-in (see {@link checkOtp} and {@link verifyOtp}).
  */
-export async function verifyOtp(
-  email: string,
-  otp: string
-): Promise<{ valid: true; user: typeof users.$inferSelect } | { valid: false; error: string }> {
+async function lookupOtp(email: string, otp: string): Promise<OtpLookup> {
   const normalizedEmail = email.trim().toLowerCase();
 
   if (!/^\d{6}$/.test(otp)) {
-    return { valid: false, error: "Invalid OTP format" };
+    return { ok: false, error: "Invalid OTP format" };
   }
 
   // Find the latest unused OTP for this email
@@ -87,7 +92,7 @@ export async function verifyOtp(
     .limit(1);
 
   if (otpRecord.length === 0) {
-    return { valid: false, error: "Invalid or expired OTP" };
+    return { ok: false, error: "Invalid or expired OTP" };
   }
 
   const record = otpRecord[0];
@@ -98,7 +103,7 @@ export async function verifyOtp(
       .update(loginOtpCodes)
       .set({ isUsed: true })
       .where(eq(loginOtpCodes.id, record.id));
-    return { valid: false, error: "Too many attempts. Please request a new OTP." };
+    return { ok: false, error: "Too many attempts. Please request a new OTP." };
   }
 
   // Verify the OTP
@@ -110,14 +115,8 @@ export async function verifyOtp(
       .update(loginOtpCodes)
       .set({ attempts: record.attempts + 1 })
       .where(eq(loginOtpCodes.id, record.id));
-    return { valid: false, error: "Invalid OTP" };
+    return { ok: false, error: "Invalid OTP" };
   }
-
-  // Mark OTP as used
-  await db
-    .update(loginOtpCodes)
-    .set({ isUsed: true })
-    .where(eq(loginOtpCodes.id, record.id));
 
   // Get the user
   const user = await db
@@ -127,15 +126,56 @@ export async function verifyOtp(
     .limit(1);
 
   if (user.length === 0) {
-    return { valid: false, error: "Account not found" };
+    return { ok: false, error: "Account not found" };
   }
 
   const foundUser = user[0];
 
   // Check if account is active
   if (foundUser.status === "disabled") {
-    return { valid: false, error: "Account is disabled" };
+    return { ok: false, error: "Account is disabled" };
   }
+
+  return { ok: true, record, user: foundUser };
+}
+
+/**
+ * Non-consuming validation used by the sign-in page's pre-flight request.
+ * It confirms the code so the UI can show a friendly error, but leaves the
+ * code usable for the authoritative NextAuth `authorize` call that follows.
+ */
+export async function checkOtp(
+  email: string,
+  otp: string
+): Promise<{ valid: true; user: typeof users.$inferSelect } | { valid: false; error: string }> {
+  const result = await lookupOtp(email, otp);
+  return result.ok
+    ? { valid: true, user: result.user }
+    : { valid: false, error: result.error };
+}
+
+/**
+ * Verify and consume an OTP. This is the authoritative check — NextAuth's
+ * `authorize` calls it, so a code is required even when the credentials
+ * endpoint is hit directly instead of through the sign-in page.
+ */
+export async function verifyOtp(
+  email: string,
+  otp: string
+): Promise<{ valid: true; user: typeof users.$inferSelect } | { valid: false; error: string }> {
+  const result = await lookupOtp(email, otp);
+
+  if (!result.ok) {
+    return { valid: false, error: result.error };
+  }
+
+  // Mark OTP as used only after every check passed.
+  await db
+    .update(loginOtpCodes)
+    .set({ isUsed: true })
+    .where(eq(loginOtpCodes.id, result.record.id));
+
+  const foundUser = result.user;
 
   // Update last login time
   await db
@@ -183,12 +223,14 @@ export async function canResendOtp(email: string): Promise<{ canResend: boolean;
 }
 
 /**
- * Clean up expired OTPs (can be run periodically)
+ * Clean up expired OTPs (can be run periodically).
+ * Only rows that can no longer be verified are removed; valid codes must
+ * survive so a user can still finish signing in.
  */
 export async function cleanupExpiredOtps(): Promise<number> {
   const result = await db
     .delete(loginOtpCodes)
-    .where(gt(loginOtpCodes.expiresAt, new Date()));
+    .where(lt(loginOtpCodes.expiresAt, new Date()));
 
   return result.rowCount ?? 0;
 }

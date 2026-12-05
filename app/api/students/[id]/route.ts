@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
-import { classScope, studentIdInScope } from "@/lib/guard";
+import { classScope, hasRole, studentIdInScope } from "@/lib/guard";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
 import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
@@ -77,8 +77,8 @@ export async function PATCH(
   try {
     const session = await auth();
 
-    if (!session || session.user.status !== "active") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     const body = await request.json();
@@ -139,8 +139,8 @@ export async function DELETE(
   try {
     // Get the currently logged-in user
     const session = await auth();
-    if (!session || session.user.status !== "active") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     // Fetch the student from the database

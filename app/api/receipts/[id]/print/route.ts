@@ -1,5 +1,6 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { receipts } from "@/lib/schema";
 import { eq, sql } from "drizzle-orm";
@@ -11,8 +12,8 @@ export async function POST(
   const { id } = await context.params;
   try {
     const session = await auth();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
     const [updated] = await db
       .update(receipts)

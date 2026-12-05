@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { classScope, studentIdInScope } from "@/lib/guard";
+import { db } from "@/lib/db";
+import { students } from "@/lib/schema";
+import { and, eq } from "drizzle-orm";
 import { ExamServiceError, getStudentExamHistory } from "@/lib/exams/service";
 
 /**
@@ -22,6 +26,24 @@ export async function GET(
 
     const { params } = context;
     const { id } = await params;
+
+    // Same class scoping as GET /api/students/[id]: a teacher may only read
+    // the exam history of a student enrolled in one of their classes.
+    const scope = await classScope(session);
+    const scoped = studentIdInScope(students.id, scope);
+    if (scoped) {
+      const allowed = await db
+        .select({ id: students.id })
+        .from(students)
+        .where(and(eq(students.id, id), scoped))
+        .limit(1);
+      if (allowed.length === 0) {
+        return NextResponse.json(
+          { error: "You do not have access to this student" },
+          { status: 403 }
+        );
+      }
+    }
 
     return NextResponse.json(await getStudentExamHistory(id));
   } catch (error) {

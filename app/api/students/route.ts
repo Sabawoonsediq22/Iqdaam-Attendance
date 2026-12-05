@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { canAccessClass, classScope, studentIdInScope } from "@/lib/guard";
+import { canAccessClass, classScope, hasRole, studentIdInScope } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { students, studentClasses, classes, fees } from "@/lib/schema";
 import {
@@ -87,8 +87,8 @@ export async function POST(request: NextRequest) {
   try {
     const session = await auth();
 
-    if (!session || session.user.status !== "active") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
     const body = await request.json();

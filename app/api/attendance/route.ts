@@ -159,6 +159,13 @@ export async function PUT(request: NextRequest) {
       validatedRecords.push(result.data as InsertAttendance);
     }
 
+    if (validatedRecords.length === 0) {
+      return NextResponse.json(
+        { error: "Expected at least one attendance record" },
+        { status: 400 }
+      );
+    }
+
     // Every class in the batch must be one the caller teaches. Checked
     // before any write so a mixed batch can't partially apply.
     const classIds = [
@@ -175,18 +182,18 @@ export async function PUT(request: NextRequest) {
 
     // Check if attendance already exists for this class and date
     const firstRecord = validatedRecords[0];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const existingAttendance = await storage.getAttendanceByClassAndDate((firstRecord as any).classId, (firstRecord as any).date);
+    const existingAttendance = await storage.getAttendanceByClassAndDate(
+      firstRecord.classId,
+      firstRecord.date
+    );
     const isFirstTime = existingAttendance.length === 0;
 
     const created = await storage.bulkUpsertAttendance(validatedRecords);
 
     // Get class name and date for notification
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const studentClass = await storage.getClass((firstRecord as any).classId);
+    const studentClass = await storage.getClass(firstRecord.classId);
     const className = studentClass ? studentClass.name : "Unknown Class";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const date = new Date((firstRecord as any).date).toLocaleDateString(
+    const date = new Date(firstRecord.date).toLocaleDateString(
       "en-US",
       {
         month: "2-digit",

@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { createNotification } from "@/lib/notifications";
 
 export async function POST(request: Request) {
   try {
     const session = await auth();
 
-    if (!session || !session.user) {
+    if (!session || !(await hasRole(session, ["admin"]))) {
       return NextResponse.json(
         { error: "Unauthorized" },
-        { status: 401 }
+        { status: 403 }
       );
     }
 

@@ -1,5 +1,6 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { fees, receipts } from "@/lib/schema";
 import { eq } from "drizzle-orm";
@@ -8,8 +9,8 @@ import { createReceiptRecord } from "@/lib/receipts";
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
     const body = await request.json();
     const { receiptId, amount, notes } = body as { receiptId?: string; amount?: string | number; notes?: string };

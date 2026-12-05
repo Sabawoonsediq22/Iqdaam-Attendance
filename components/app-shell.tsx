@@ -2,7 +2,6 @@
 
 import React from "react";
 import { PanelLeft, Menu as MenuIcon } from "lucide-react";
-import ClientProviders from "@/components/client-providers";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
@@ -98,33 +97,31 @@ interface AppShellProps {
 
 export default function AppShell({ children, session }: AppShellProps) {
   return (
-    <ClientProviders>
-      <ThemeProvider>
-        <TooltipProvider>
-          <NavProvider>
-            <div className="flex h-screen w-full overflow-x-hidden">
-              <AppSidebar session={session} />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-3 sm:px-4">
-                  <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-                    <NavToggle />
-                    <PageTitle />
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <UserMenu session={session} />
-                  </div>
-                </header>
-                <main className="flex-1 overflow-auto p-4 sm:p-6">
-                  {/* One content width for every page in the application */}
-                  <div className="mx-auto w-full max-w-[1600px]">
-                    {children}
-                  </div>
-                </main>
-              </div>
+    <ThemeProvider>
+      <TooltipProvider>
+        <NavProvider>
+          <div className="flex h-screen w-full overflow-x-hidden">
+            <AppSidebar session={session} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-3 sm:px-4">
+                <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+                  <NavToggle />
+                  <PageTitle />
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <UserMenu session={session} />
+                </div>
+              </header>
+              <main className="flex-1 overflow-auto p-4 sm:p-6">
+                {/* One content width for every page in the application */}
+                <div className="mx-auto w-full max-w-[1600px]">
+                  {children}
+                </div>
+              </main>
             </div>
-          </NavProvider>
-        </TooltipProvider>
-      </ThemeProvider>
-    </ClientProviders>
+          </div>
+        </NavProvider>
+      </TooltipProvider>
+    </ThemeProvider>
   );
 }

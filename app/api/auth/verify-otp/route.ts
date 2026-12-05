@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyOtp } from "@/lib/auth-otp";
+import { checkOtp } from "@/lib/auth-otp";
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,7 +26,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = await verifyOtp(email, code);
+    // Non-consuming pre-flight: the code is consumed by NextAuth's
+    // `authorize` during the signIn call that follows this request.
+    const result = await checkOtp(email, code);
 
     if (!result.valid) {
       return NextResponse.json(

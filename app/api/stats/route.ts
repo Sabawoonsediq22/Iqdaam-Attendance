@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { hasRole } from "@/lib/guard";
 import { storage } from "@/lib/storage";
 
 export async function GET() {
   try {
     const session = await auth();
-    if (!session || session.user.status !== "active") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session || !(await hasRole(session, ["admin"]))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
     const classes = await storage.getAllClasses();
     const attendance = await storage.getAllAttendance();

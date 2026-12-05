@@ -51,7 +51,9 @@ function UserProvider({ children }: { children: React.ReactNode }) {
       setIsLoadingUserData(true);
       setUserDataError(null);
       try {
-        const response = await fetch(`/api/users/${session.user.id}`);
+        const response = await fetch(`/api/users/${session.user.id}`, {
+          cache: "no-store",
+        });
         if (response.ok) {
           const data = await response.json();
           setUserData(data.user);
@@ -95,7 +97,7 @@ export default function ClientProviders({
             queryFn: async ({ queryKey }) => {
               const key = Array.isArray(queryKey) ? queryKey[0] : queryKey;
               const url = typeof key === "string" ? key : String(key);
-              const res = await fetch(url);
+              const res = await fetch(url, { cache: "no-store" });
               if (!res.ok) {
                 throw new Error(`Request failed with status ${res.status}`);
               }
