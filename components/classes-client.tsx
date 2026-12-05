@@ -838,9 +838,14 @@ function EditClassModal({
 }
 
 // Filtering logic
-const useClassFilters = (classes: ClassWithTeacher[] | undefined) => {
+const useClassFilters = (
+  classes: ClassWithTeacher[] | undefined,
+  initialSearch = ""
+) => {
   const [filters, setFilters] = useState<ClassFilters>({
-    search: "",
+    // A global-search jump can arrive as ?q=<class name>; seed the existing
+    // page filter with it so the list is already narrowed on arrival.
+    search: initialSearch,
     hour: "all",
     month: "all",
     program: "all",
@@ -1159,7 +1164,12 @@ function EmptyState({ isOffline = false }: { isOffline?: boolean }) {
   );
 }
 
-export default function ClassesClient() {
+interface ClassesClientProps {
+  /** Pre-seeds the search filter, e.g. from a global-search `?q=` jump. */
+  initialSearch?: string;
+}
+
+export default function ClassesClient({ initialSearch = "" }: ClassesClientProps) {
   const router = useRouter();
   const { data: session } = useSession();
 
@@ -1223,7 +1233,10 @@ export default function ClassesClient() {
     },
   });
 
-  const { filters, setFilters, filteredClasses } = useClassFilters(classes);
+  const { filters, setFilters, filteredClasses } = useClassFilters(
+    classes,
+    initialSearch
+  );
   const queryClient = useQueryClient();
 
   const {

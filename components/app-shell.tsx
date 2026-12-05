@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { AppSidebar } from "@/components/app-sidebar";
 import { NavProvider, useNav } from "@/components/nav-context";
 import { UserMenu } from "@/components/user-menu";
+import { GlobalSearch } from "@/components/global-search";
 import { usePathname } from "next/navigation";
 import type { Session } from "next-auth";
 
@@ -109,6 +110,9 @@ export default function AppShell({ children, session }: AppShellProps) {
                   <PageTitle />
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  <GlobalSearch
+                    role={(session?.user as { role?: string } | undefined)?.role}
+                  />
                   <UserMenu session={session} />
                 </div>
               </header>
