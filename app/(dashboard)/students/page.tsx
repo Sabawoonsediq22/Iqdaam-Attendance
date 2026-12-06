@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Users, Search, Plus, MoreVertical, PencilIcon, Trash2, User } from "lucide-react";
+import { Users, Search, Plus, MoreVertical, PencilIcon, Trash2, User, Banknote } from "lucide-react";
 import type { Student, Class, StudentClass } from "@/lib/schema";
 import AddStudentModal from "@/components/AddStudentModal";
 import EditStudentModal from "@/components/EditStudentModal";
@@ -14,6 +14,7 @@ import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { useQueryClient } from "@tanstack/react-query";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
+import { CollectPaymentDialog } from "@/components/collect-payment-dialog";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/filters/search-input";
@@ -45,9 +46,11 @@ import {
 function StudentCard({
   student,
   origin,
+  onCollect,
 }: {
   student: Student;
   origin: string;
+  onCollect: (studentId: string) => void;
 }) {
   const isMobile = useIsMobile();
   const queryClient = useQueryClient();
@@ -64,6 +67,11 @@ function StudentCard({
   const openDelete = () => {
     setDrawerOpen(false);
     setDeleteOpen(true);
+  };
+
+  const openCollect = () => {
+    setDrawerOpen(false);
+    onCollect(student.id);
   };
 
   const confirmDelete = async () => {
@@ -101,6 +109,14 @@ function StudentCard({
   // Drawer version of the menu (small screens), mirroring the teacher cards.
   const actions = (
     <>
+      <Button
+        variant="ghost"
+        className="w-full justify-start"
+        onClick={openCollect}
+      >
+        <Banknote className="mr-2 h-4 w-4" />
+        Collect Payment
+      </Button>
       <Button
         variant="ghost"
         className="w-full justify-start"
@@ -171,6 +187,14 @@ function StudentCard({
             <DropdownMenuContent align="end" className="w-48">
               <DropdownMenuItem
                 onSelect={(e) => e.preventDefault()}
+                onClick={openCollect}
+                className="cursor-pointer"
+              >
+                <Banknote className="mr-2 h-4 w-4" />
+                Collect Payment
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={(e) => e.preventDefault()}
                 onClick={openEdit}
                 className="cursor-pointer"
               >
@@ -211,6 +235,8 @@ function StudentCard({
 
 export default function StudentsPage() {
   const [searchTerm, setSearchTerm] = useState("");
+  const [collectStudentId, setCollectStudentId] = useState<string | null>(null);
+  const [collectOpen, setCollectOpen] = useState(false);
   const queryClient = useQueryClient();
   // Cards open the profile page; recorded so its back button returns here.
   const origin = useOriginParam();
@@ -234,6 +260,11 @@ export default function StudentsPage() {
     queryClient.invalidateQueries({ queryKey: ["/api/classes"] });
     queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
     queryClient.invalidateQueries({ queryKey: ["/api/student-classes"] });
+  };
+
+  const handleCollect = (studentId: string) => {
+    setCollectStudentId(studentId);
+    setCollectOpen(true);
   };
 
   // Deduplicate students by ID to prevent duplicate keys
@@ -346,6 +377,7 @@ export default function StudentsPage() {
                         key={`${cls.id}-${student.id}`}
                         student={student}
                         origin={origin}
+                        onCollect={handleCollect}
                       />
                     ))}
                   </div>
@@ -374,6 +406,7 @@ export default function StudentsPage() {
                         key={student.id}
                         student={student}
                         origin={origin}
+                        onCollect={handleCollect}
                       />
                     ))}
                   </div>
@@ -403,6 +436,12 @@ export default function StudentsPage() {
           </div>
         </>
       )}
+
+      <CollectPaymentDialog
+        open={collectOpen}
+        onOpenChange={setCollectOpen}
+        studentId={collectStudentId}
+      />
     </div>
   );
 }

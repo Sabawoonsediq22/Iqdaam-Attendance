@@ -9,6 +9,8 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { NavProvider, useNav } from "@/components/nav-context";
 import { UserMenu } from "@/components/user-menu";
 import { GlobalSearch } from "@/components/global-search";
+import { NotificationBell } from "@/components/notification-bell";
+import { useNotificationStream } from "@/hooks/use-notification-stream";
 import { usePathname } from "next/navigation";
 import type { Session } from "next-auth";
 
@@ -97,6 +99,12 @@ interface AppShellProps {
 }
 
 export default function AppShell({ children, session }: AppShellProps) {
+  const role = (session?.user as { role?: string } | undefined)?.role;
+
+  // One live connection for the whole shell: the badge, bell and inbox all
+  // read from the same React Query caches this hook keeps fresh.
+  useNotificationStream(role === "admin");
+
   return (
     <ThemeProvider>
       <TooltipProvider>
@@ -110,9 +118,8 @@ export default function AppShell({ children, session }: AppShellProps) {
                   <PageTitle />
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <GlobalSearch
-                    role={(session?.user as { role?: string } | undefined)?.role}
-                  />
+                  <GlobalSearch role={role} />
+                  <NotificationBell role={role} />
                   <UserMenu session={session} />
                 </div>
               </header>

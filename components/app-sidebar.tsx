@@ -8,7 +8,6 @@ import {
   FileText,
   BookOpen,
   LibraryBig,
-  Bell,
   UserCheck,
   DollarSign,
   Wallet,
@@ -16,7 +15,6 @@ import {
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -105,12 +103,6 @@ const menuItems: {
     icon: FileText,
     roles: ["admin"],
   },
-  {
-    title: "Notifications",
-    url: "/notifications",
-    icon: Bell,
-    roles: ["admin"],
-  },
 ];
 
 interface AppSidebarProps {
@@ -123,18 +115,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
     useNav();
   const { data: session } = useSession();
   const effectiveSession = propSession || session;
-
-  // Unread notifications count
-  const { data: unreadCount = 0 } = useQuery({
-    queryKey: ["/api/notifications/unread"],
-    queryFn: async () => {
-      const res = await fetch("/api/notifications/unread");
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return data.count || 0;
-    },
-    refetchInterval: 30000,
-  });
 
   // Move focus into the drawer when it opens.
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -149,13 +129,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
     return isRole(role) && item.roles.includes(role);
   });
 
-  const getBadge = (title: string) => {
-    if (title === "Notifications") {
-      return unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : null;
-    }
-    return null;
-  };
-
   // Mobile: drawer + scrim
   if (isMobile) {
     return (
@@ -166,7 +139,7 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
           onClick={closeMobile}
           className={cn(
             "fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 md:hidden",
-            mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"
+            mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />
 
@@ -180,7 +153,7 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
           aria-label="Navigation"
           className={cn(
             "fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-md outline-none transition-transform duration-200 ease-out md:hidden",
-            mobileOpen ? "translate-x-0" : "-translate-x-full"
+            mobileOpen ? "translate-x-0" : "-translate-x-full",
           )}
           style={{
             visibility: mobileOpen ? "visible" : "hidden",
@@ -207,7 +180,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
               items={visibleItems}
               location={location}
               touch
-              getBadge={getBadge}
               onClickItem={closeMobile}
             />
           </nav>
@@ -222,14 +194,14 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
       data-state={isCollapsed ? "collapsed" : "expanded"}
       className={cn(
         "relative hidden h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out md:flex",
-        isCollapsed ? "w-16" : "w-60"
+        isCollapsed ? "w-16" : "w-60",
       )}
     >
       {/* Brand */}
       <div
         className={cn(
           "flex h-14 shrink-0 items-center gap-2.5 px-3",
-          isCollapsed && "flex-col justify-center gap-0"
+          isCollapsed && "flex-col justify-center gap-0",
         )}
       >
         <Brand collapsed={isCollapsed} />
@@ -249,7 +221,6 @@ export function AppSidebar({ session: propSession }: AppSidebarProps) {
           items={visibleItems}
           location={location}
           collapsed={isCollapsed}
-          getBadge={getBadge}
         />
       </nav>
 
@@ -299,7 +270,6 @@ interface MenuListProps {
   location: string;
   collapsed?: boolean;
   touch?: boolean;
-  getBadge: (title: string) => string | number | null;
   onClickItem?: () => void;
 }
 
@@ -308,7 +278,6 @@ function MenuList({
   location,
   collapsed = false,
   touch = false,
-  getBadge,
   onClickItem,
 }: MenuListProps) {
   return (
@@ -325,7 +294,6 @@ function MenuList({
             }
             collapsed={collapsed}
             touch={touch}
-            badge={getBadge(item.title)}
             onClick={onClickItem}
           />
         </li>
@@ -339,7 +307,6 @@ interface NavLinkItemProps {
   isActive: boolean;
   collapsed?: boolean;
   touch?: boolean;
-  badge: string | number | null;
   onClick?: () => void;
 }
 
@@ -348,7 +315,6 @@ function NavLinkItem({
   isActive,
   collapsed = false,
   touch = false,
-  badge,
   onClick,
 }: NavLinkItemProps) {
   const Icon = item.icon;
@@ -367,25 +333,12 @@ function NavLinkItem({
         "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-sidebar-ring",
         isActive &&
-          "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary"
+          "bg-primary/10 font-medium text-primary hover:bg-primary/15 hover:text-primary",
       )}
     >
       <Icon className="h-4 w-4 shrink-0" />
 
       {!collapsed && <span className="flex-1 truncate">{item.title}</span>}
-
-      {/* Count badge (expanded) / dot (collapsed) */}
-      {badge !== null && !collapsed && (
-        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">
-          {badge}
-        </span>
-      )}
-      {badge !== null && collapsed && (
-        <span
-          aria-hidden
-          className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-destructive"
-        />
-      )}
 
       {/* Collapsed-mode tooltip (desktop only) */}
       {collapsed && !touch && (

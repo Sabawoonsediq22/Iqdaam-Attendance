@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Coins, Search, Edit, Users, Printer } from "lucide-react";
+import { Coins, Search, Edit, Users, Printer, Banknote } from "lucide-react";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
@@ -20,6 +20,7 @@ import { StatsCard } from "@/components/stats-card";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/filters/search-input";
 import EditFeeModal from "@/components/EditFeeModal";
+import { CollectPaymentDialog } from "@/components/collect-payment-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonthFilter } from "@/components/filters/month-filter";
 import { useOriginParam } from "@/hooks/use-origin";
@@ -67,6 +68,13 @@ export default function FeesPage() {
   const [receipt, setReceipt] = useState<ReceiptDetails | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+  // Collect flow: prefilled with the row's student + class so the payment
+  // lands on the right fee even when the student owes other classes too.
+  const [collectOpen, setCollectOpen] = useState(false);
+  const [collectTarget, setCollectTarget] = useState<{
+    studentId: string;
+    classId: string;
+  } | null>(null);
   const queryClient = useQueryClient();
   // Student and teacher names open their profile pages; recorded for the
   // profile's back button.
@@ -134,6 +142,11 @@ export default function FeesPage() {
   const handleEditFee = (fee: FeeWithDetails) => {
     setSelectedFee(fee);
     setIsEditModalOpen(true);
+  };
+
+  const handleCollect = (fee: FeeWithDetails) => {
+    setCollectTarget({ studentId: fee.studentId, classId: fee.classId });
+    setCollectOpen(true);
   };
 
   const handleViewReceipt = async (feeId: string) => {
@@ -323,6 +336,16 @@ export default function FeesPage() {
                           {renderPaidBadge(fee)}
                         </div>
                         <div className="flex items-center gap-2">
+                          {parseFloat(fee.feeUnpaid || "0") > 0 && (
+                            <Button
+                              size="sm"
+                              onClick={() => handleCollect(fee)}
+                              title="Collect a payment"
+                            >
+                              <Banknote className="h-4 w-4" />
+                              <p className="hidden sm:block">Collect</p>
+                            </Button>
+                          )}
                           {parseFloat(fee.feePaid || "0") > 0 && (
                             <Button
                               variant="outline"
@@ -411,6 +434,12 @@ export default function FeesPage() {
             isOpen={isEditModalOpen}
             onClose={() => setIsEditModalOpen(false)}
             onSuccess={handleFeeUpdateSuccess}
+          />
+          <CollectPaymentDialog
+            open={collectOpen}
+            onOpenChange={setCollectOpen}
+            studentId={collectTarget?.studentId}
+            classId={collectTarget?.classId}
           />
           <ReceiptPreview receipt={receipt} open={receiptOpen} onOpenChange={setReceiptOpen} />
         </>

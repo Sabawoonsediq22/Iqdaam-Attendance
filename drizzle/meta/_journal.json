@@ -225,6 +225,13 @@
       "when": 1795967850441,
       "tag": "0031_nosy_nick_fury",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796541540226,
+      "tag": "0032_add_notification_categories",
+      "breakpoints": true
     }
   ]
 }

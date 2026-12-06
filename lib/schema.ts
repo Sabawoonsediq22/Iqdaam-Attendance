@@ -19,6 +19,10 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { isIsoDate, todayIsoDate } from "./dates";
 import { parseTime, timeToMinutes } from "./time";
+import {
+  DEFAULT_NOTIFICATION_CATEGORIES,
+  type NotificationCategoryPreferences,
+} from "./notification-preferences";
 
 // Relationships: One-to-many with classes (a class belongs to at most one program)
 export const programs = pgTable(
@@ -545,6 +549,12 @@ export const userPreferences = pgTable("user_preferences", {
     .references(() => users.id, { onDelete: "cascade" }),
   pushNotifications: boolean("push_notifications").notNull().default(true),
   emailUpdates: boolean("email_updates").notNull().default(false),
+  // Per-category opt-outs. A complete map is stored so adding a new category
+  // later defaults to enabled for existing users instead of silently muting it.
+  notificationCategories: jsonb("notification_categories")
+    .$type<NotificationCategoryPreferences>()
+    .notNull()
+    .default(DEFAULT_NOTIFICATION_CATEGORIES),
   createdAt: timestamp("created_at")
     .notNull()
     .default(sql`now()`),

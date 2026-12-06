@@ -248,7 +248,7 @@ export default function NotificationsPage() {
       <OfflineIndicator />
 
       <PageHeader
-        description="Stay updated with all your attendance management activities"
+        description="Every important change across attendance, students, fees, expenses and more"
         actions={
           <Popover>
             <PopoverTrigger asChild>
@@ -310,6 +310,8 @@ export default function NotificationsPage() {
               <SelectItem value="student">Student</SelectItem>
               <SelectItem value="attendance">Attendance</SelectItem>
               <SelectItem value="fee">Fee</SelectItem>
+              <SelectItem value="expense">Expense</SelectItem>
+              <SelectItem value="exam">Exam</SelectItem>
             </SelectContent>
           </Select>
           <Select

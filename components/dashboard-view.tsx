@@ -2,7 +2,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,9 +13,7 @@ import {
   TrendingDown,
   Calendar,
   UserX,
-  Clock,
   CheckCircle,
-  Activity,
   BarChart3,
   Zap,
   Target,
@@ -27,14 +25,18 @@ import {
   Scale,
   Wallet,
   UserPlus,
+  AlertTriangle,
+  Banknote,
+  ClipboardCheck,
 } from "lucide-react";
-import { AttendanceBadge } from "@/components/attendance-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn, formatAFN, getStudentAvatarSrc } from "@/lib/utils";
 import { StatsCard } from "@/components/stats-card";
 import { ExpenseFormDialog } from "@/components/expenses/expense-form-dialog";
 import AddStudentModal from "@/components/AddStudentModal";
 import { AddClassFormContent } from "@/components/filters";
+import { ClassPickerDialog } from "@/components/class-picker-dialog";
+import { CollectPaymentDialog } from "@/components/collect-payment-dialog";
 import type { FinancialSummary } from "@/lib/finance";
 import {
   XAxis,
@@ -42,17 +44,27 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
+  BarChart,
+  Bar,
+  Legend,
   Area,
   AreaChart,
 } from "recharts";
-import type { Student, Attendance, Class } from "@/lib/schema";
+import type {
+  Student,
+  Attendance,
+  ClassWithTeacher,
+} from "@/lib/schema";
 import { Loader } from "@/components/loader";
-import { EmptyState } from "@/components/empty-state";
-import { format, subDays, eachDayOfInterval } from "date-fns";
+import {
+  format,
+  subDays,
+  eachDayOfInterval,
+  startOfMonth,
+  subMonths,
+} from "date-fns";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useOriginParam } from "@/hooks/use-origin";
 import { useSession } from "next-auth/react";
 
@@ -65,16 +77,49 @@ interface Stats {
   lateToday: number;
 }
 
+interface AttentionData {
+  classesNotMarked: Array<{
+    id: string;
+    name: string;
+    time: string;
+    endTime: string | null;
+    teacher: string;
+  }>;
+  overdueFees: {
+    studentCount: number;
+    total: string;
+    students: Array<{
+      studentId: string;
+      name: string;
+      fatherName: string;
+      amount: string;
+      feeCount: number;
+    }>;
+  };
+  examsThisWeek: Array<{
+    id: string;
+    title: string;
+    startDate: string;
+    endDate: string;
+    status: string;
+  }>;
+}
+
 /**
  * The single dashboard experience, shared by the `/` and `/dashboard` routes.
  * Route files stay thin wrappers so both URLs always render the same screen.
  */
 export default function DashboardView() {
+  const router = useRouter();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isAbsentModalOpen, setIsAbsentModalOpen] = useState(false);
   const [isAddClassOpen, setIsAddClassOpen] = useState(false);
   // Add-expense dialog, opened by the Quick Action tile (not a page nav).
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  // Take Attendance picks a class first; Collect Payment opens the shared
+  // payment flow. Both used to be plain page links.
+  const [isClassPickerOpen, setIsClassPickerOpen] = useState(false);
+  const [isCollectOpen, setIsCollectOpen] = useState(false);
 
   // Student rows open the profile page; recorded so its back button returns
   // here. The dashboard is statically prerendered, so it passes no query
@@ -85,19 +130,22 @@ export default function DashboardView() {
   const { data: session } = useSession();
   const firstName = session?.user?.name?.trim().split(" ")[0] || "there";
 
-  const {
-    data: stats,
-    isLoading: statsLoading,
-  } = useQuery<Stats>({
+  const { data: stats, isLoading: statsLoading } = useQuery<Stats>({
     queryKey: ["/api/stats"],
     refetchInterval: 30000, // Refresh every 30 seconds
+  });
+
+  // Three concrete "do it now" items for the attention card.
+  const { data: attention } = useQuery<AttentionData>({
+    queryKey: ["/api/dashboard/attention"],
+    refetchInterval: 60000,
   });
 
   const { data: students = [] } = useQuery<Student[]>({
     queryKey: ["/api/students"],
   });
 
-  const { data: classes = [] } = useQuery<Class[]>({
+  const { data: classes = [] } = useQuery<ClassWithTeacher[]>({
     queryKey: ["/api/classes"],
   });
 
@@ -109,6 +157,31 @@ export default function DashboardView() {
   const { data: finance } = useQuery<FinancialSummary>({
     queryKey: ["/api/financial-summary"],
   });
+
+  // Six-month income/expense series for the dashboard chart. Kept separate
+  // from `finance` above, which stays scoped to the current month for the
+  // overview cards.
+  const financeChartFrom = format(
+    startOfMonth(subMonths(new Date(), 5)),
+    "yyyy-MM-dd"
+  );
+  const financeChartTo = format(new Date(), "yyyy-MM-dd");
+  const { data: financeChart, isLoading: financeChartLoading } =
+    useQuery<FinancialSummary>({
+      queryKey: [
+        "/api/financial-summary",
+        "chart",
+        financeChartFrom,
+        financeChartTo,
+      ],
+      queryFn: async () => {
+        const res = await fetch(
+          `/api/financial-summary?from=${financeChartFrom}&to=${financeChartTo}`
+        );
+        if (!res.ok) throw new Error("Failed to fetch financial chart");
+        return res.json();
+      },
+    });
 
   // Update current time every minute
   useEffect(() => {
@@ -140,27 +213,6 @@ export default function DashboardView() {
   const today = format(new Date(), "yyyy-MM-dd");
   const todayAttendance = allAttendance.filter((a) => a.date === today);
 
-  // Sort by recordedAt descending to show most recent first
-  const sortedTodayAttendance = todayAttendance.sort(
-    (a, b) =>
-      new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()
-  );
-
-  const recentActivity = sortedTodayAttendance.slice(0, 8).map((att) => {
-    const student = students.find((s) => s.id === att.studentId);
-    const studentClass = classes.find((c) => c.id === att.classId);
-    return {
-      id: att.id,
-      student,
-      name: student?.name || "Unknown Student",
-      avatar: student?.avatar || null,
-      gender: student?.gender || "male",
-      status: att.status as "present" | "absent" | "late",
-      time: format(new Date(att.recordedAt), "h:mm a"),
-      class: studentClass?.name || "Unknown Class",
-    };
-  });
-
   const absentStudents = todayAttendance
     .filter((att) => att.status === "absent")
     .map((att) => {
@@ -177,23 +229,27 @@ export default function DashboardView() {
       };
     });
 
-  const attendanceDistribution = [
-    {
-      name: "Present",
-      value: stats?.presentToday || 0,
-      color: "hsl(var(--success))",
-    },
-    {
-      name: "Late",
-      value: stats?.lateToday || 0,
-      color: "hsl(var(--warning))",
-    },
-    {
-      name: "Absent",
-      value: stats?.absentToday || 0,
-      color: "hsl(var(--destructive))",
-    },
-  ];
+  // Income vs expenses over the last six months, straight from the shared
+  // financial-summary endpoint (exact decimal strings → numbers for Recharts).
+  // Missing months are filled with zeroes so the axis always shows six slots.
+  const financeChartData = useMemo(() => {
+    const byMonth = new Map(
+      (financeChart?.monthly ?? []).map((row) => [row.month, row])
+    );
+    return Array.from({ length: 6 }, (_, index) => {
+      const date = startOfMonth(subMonths(new Date(), 5 - index));
+      const row = byMonth.get(format(date, "yyyy-MM"));
+      return {
+        month: format(date, "MMM"),
+        Income: row ? Number(row.income) : 0,
+        Expenses: row ? Number(row.expenses) : 0,
+      };
+    });
+  }, [financeChart]);
+
+  const hasFinanceChartData = financeChartData.some(
+    (row) => row.Income > 0 || row.Expenses > 0
+  );
 
   // Calculate dynamic trends
   const todayRate = attendanceTrends[6]?.attendance || 0;
@@ -260,6 +316,14 @@ export default function DashboardView() {
     return "Good evening";
   };
 
+  const classesNotMarked = attention?.classesNotMarked ?? [];
+  const overdueFees = attention?.overdueFees;
+  const examsThisWeek = attention?.examsThisWeek ?? [];
+  const attentionCount =
+    classesNotMarked.length +
+    (overdueFees?.studentCount ?? 0) +
+    examsThisWeek.length;
+
   if (statsLoading && !stats) {
     return <Loader variant="skeleton" shape="dashboard" className="max-w-none" />;
   }
@@ -287,6 +351,167 @@ export default function DashboardView() {
         <div className="absolute top-0 right-0 w-32 h-32 sm:w-48 sm:h-48 lg:w-64 lg:h-64 bg-primary/5 rounded-full -translate-y-16 translate-x-16 sm:-translate-y-24 sm:translate-x-24 lg:-translate-y-32 lg:translate-x-32 blur-2xl sm:blur-3xl" />
         <div className="absolute bottom-0 left-0 w-24 h-24 sm:w-36 sm:h-36 lg:w-48 lg:h-48 bg-primary/5 rounded-full translate-y-12 -translate-x-12 sm:translate-y-18 sm:-translate-x-18 lg:translate-y-24 lg:-translate-x-24 blur-xl sm:blur-2xl" />
       </div>
+
+      {/* Needs attention — the handful of tasks that still require a decision,
+          each with the action that resolves it. */}
+      <Card>
+        <CardHeader className="pb-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <CardTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-warning shrink-0" />
+                <span className="truncate">Needs attention today</span>
+              </CardTitle>
+              <p className="mt-1 text-sm text-muted-foreground">
+                The few things that still need an admin decision.
+              </p>
+            </div>
+            {attention && attentionCount === 0 && (
+              <Badge variant="success" className="w-fit">
+                All clear
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-2 px-4 sm:px-6">
+          {!attention ? (
+            <p className="py-4 text-sm text-muted-foreground">
+              Checking today&apos;s tasks…
+            </p>
+          ) : attentionCount === 0 ? (
+            <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/5 p-4 text-sm">
+              <CheckCircle className="h-5 w-5 shrink-0 text-success" />
+              <span>
+                You&apos;re all caught up — no classes, fees or exams need
+                attention today.
+              </span>
+            </div>
+          ) : (
+            <>
+              {classesNotMarked.length > 0 && (
+                <div className="rounded-lg border p-3 sm:p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning">
+                        <BookOpen className="h-5 w-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {classesNotMarked.length} class
+                          {classesNotMarked.length === 1 ? "" : "es"} not marked
+                          today
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Attendance isn&apos;t recorded yet.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsClassPickerOpen(true)}
+                      className="w-full sm:w-auto"
+                    >
+                      Take attendance
+                    </Button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {classesNotMarked.slice(0, 3).map((cls) => (
+                      <Link
+                        key={cls.id}
+                        href={`/attendance?classId=${cls.id}`}
+                        className="rounded-full border px-2 py-0.5 text-xs transition-colors hover:bg-muted"
+                      >
+                        {cls.name}
+                      </Link>
+                    ))}
+                    {classesNotMarked.length > 3 && (
+                      <span className="px-1 py-0.5 text-xs text-muted-foreground">
+                        +{classesNotMarked.length - 3} more
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {(overdueFees?.studentCount ?? 0) > 0 && overdueFees && (
+                <div className="rounded-lg border p-3 sm:p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive">
+                        <Banknote className="h-5 w-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {overdueFees.studentCount} student
+                          {overdueFees.studentCount === 1 ? "" : "s"} owe{" "}
+                          {formatAFN(overdueFees.total)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Collect outstanding fee payments.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex w-full gap-2 sm:w-auto">
+                      <Button
+                        size="sm"
+                        onClick={() => setIsCollectOpen(true)}
+                        className="flex-1 sm:flex-none"
+                      >
+                        <Banknote />
+                        Collect
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        asChild
+                        className="flex-1 sm:flex-none"
+                      >
+                        <Link href="/fees">View all</Link>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {examsThisWeek.length > 0 && (
+                <div className="rounded-lg border p-3 sm:p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-info/10 text-info">
+                        <ClipboardCheck className="h-5 w-5" aria-hidden />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {examsThisWeek.length} exam
+                          {examsThisWeek.length === 1 ? "" : "s"} this week
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          Next: {examsThisWeek[0]?.title}
+                          {examsThisWeek[0]?.startDate
+                            ? ` · ${format(
+                                new Date(examsThisWeek[0].startDate),
+                                "EEE, MMM d"
+                              )}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      asChild
+                      className="w-full sm:w-auto"
+                    >
+                      <Link href="/exams">View exams</Link>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Quick Actions — sits directly under the greeting so the day's most
           common tasks are one click away. Attendance/finance records live in
@@ -344,43 +569,39 @@ export default function DashboardView() {
           <Button
             variant="outline"
             className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
-            asChild
+            onClick={() => setIsClassPickerOpen(true)}
           >
-            <Link href="/attendance" className="flex items-center gap-3">
-              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-success/10 flex items-center justify-center shrink-0">
-                <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
-              </div>
-              <div className="text-left min-w-0 flex-1">
-                <p className="font-semibold text-sm sm:text-base truncate">
-                  Take Attendance
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                  Mark students present or absent
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-            </Link>
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-success/10 flex items-center justify-center shrink-0">
+              <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success" />
+            </div>
+            <div className="text-left min-w-0 flex-1">
+              <p className="font-semibold text-sm sm:text-base truncate">
+                Take Attendance
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                Mark students present or absent
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
           </Button>
 
           <Button
-            asChild
             variant="outline"
             className="w-full justify-start h-auto gap-3 p-3 sm:p-4"
+            onClick={() => setIsCollectOpen(true)}
           >
-            <Link href="/fees" className="flex items-center gap-3">
-              <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                <Coins className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
-              </div>
-              <div className="text-left min-w-0 flex-1">
-                <p className="font-semibold text-sm sm:text-base truncate">
-                  Record Fee Payment
-                </p>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                  Collect a student's fee payment
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
-            </Link>
+            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+              <Coins className="h-4 w-4 sm:h-5 sm:w-5 text-primary" />
+            </div>
+            <div className="text-left min-w-0 flex-1">
+              <p className="font-semibold text-sm sm:text-base truncate">
+                Collect Payment
+              </p>
+              <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                Record a student's fee payment
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground ml-auto shrink-0" />
           </Button>
 
           <Button
@@ -585,10 +806,10 @@ export default function DashboardView() {
         </Link>
       </div>
 
-      {/* Charts and Activity Grid */}
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+      {/* Charts Grid */}
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
         {/* Attendance Trends Chart */}
-        <Card className="lg:col-span-2">
+        <Card>
           <CardHeader className="pb-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="min-w-0 flex-1">
@@ -653,148 +874,69 @@ export default function DashboardView() {
           </CardContent>
         </Card>
 
-        {/* Attendance Distribution Pie Chart */}
+        {/* Income vs Expenses Chart */}
         <Card>
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2">
-              <Activity className="h-5 w-5 text-primary shrink-0" />
-              <span className="truncate">Today's Distribution</span>
+              <Scale className="h-5 w-5 text-primary shrink-0" />
+              <span className="truncate">Income vs Expenses</span>
             </CardTitle>
             <p className="text-sm text-muted-foreground">
-              Present vs Absent breakdown
+              Last 6 months
             </p>
           </CardHeader>
           <CardContent className="px-4 sm:px-6">
-            <div className="w-full">
-              <ResponsiveContainer width="100%" height={250} minWidth={250}>
-                <PieChart>
-                  <Pie
-                    data={attendanceDistribution}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={35}
-                    outerRadius={70}
-                    paddingAngle={5}
-                    dataKey="value"
-                  >
-                    {attendanceDistribution.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 sm:gap-4 mt-4">
-              {attendanceDistribution.map((item, index) => (
-                <div key={index} className="flex items-center gap-2 min-w-0">
-                  <div
-                    className="w-3 h-3 rounded-full shrink-0"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <span className="text-sm font-medium truncate">
-                    {item.name}
-                  </span>
-                  <span className="text-sm text-muted-foreground">
-                    {item.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Recent Activity — full-width row now that Quick Actions lives up top */}
-      <Card>
-          <CardHeader className="pb-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <CardTitle className="flex items-center gap-2">
-                  <Clock className="h-5 w-5 text-primary shrink-0" />
-                  <span className="truncate">Recent Activity</span>
-                </CardTitle>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Today's attendance records
-                </p>
+            {financeChartLoading ? (
+              <div className="flex h-[250px] items-center justify-center text-sm text-muted-foreground">
+                Loading financial chart…
               </div>
-              <Button variant="ghost" size="sm" asChild className="w-fit">
-                <Link href="/attendance" className="flex items-center gap-1">
-                  View All
-                  <ChevronRight className="h-3 w-3" />
-                </Link>
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="px-4 sm:px-6">
-            {recentActivity.length === 0 ? (
-              <EmptyState
-                bare
-                icon={Activity}
-                title="No recent activity"
-                description="Attendance records will appear here"
-              />
+            ) : !hasFinanceChartData ? (
+              <div className="flex h-[250px] items-center justify-center text-sm text-muted-foreground">
+                No financial activity yet
+              </div>
             ) : (
-              recentActivity.map((activity) => {
-                const row = (
-                  <>
-                    <Avatar className="h-10 w-10 sm:h-12 sm:w-12 border-2 border-background shrink-0">
-                      <AvatarImage
-                        src={getStudentAvatarSrc(
-                          activity.avatar,
-                          activity.gender
-                        )}
-                        alt={activity.name}
-                      />
-                      <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xs sm:text-sm">
-                        {getInitials(activity.name)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold truncate text-sm sm:text-base">
-                        {activity.name}
-                      </p>
-                      <p className="text-xs sm:text-sm text-muted-foreground truncate">
-                        {activity.class}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 sm:gap-2 shrink-0">
-                      <AttendanceBadge status={activity.status} />
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Clock className="h-3 w-3" />
-                        {activity.time}
-                      </span>
-                    </div>
-                  </>
-                );
-                const rowClassName =
-                  "flex items-center gap-3 sm:gap-4 p-3 rounded-lg transition-colors";
-
-                // A record for a known student opens their profile page; a
-                // record whose student can't be resolved stays a plain row.
-                return activity.student ? (
-                  <Link
-                    key={activity.id}
-                    href={`/students/${activity.student.id}${origin}`}
-                    aria-label={`Open ${activity.name}'s profile`}
-                    className={`${rowClassName} outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring`}
-                    data-testid={`activity-${activity.id}`}
-                  >
-                    {row}
-                  </Link>
-                ) : (
-                  <div
-                    key={activity.id}
-                    className={rowClassName}
-                    data-testid={`activity-${activity.id}`}
-                  >
-                    {row}
-                  </div>
-                );
-              })
+              <div className="w-full overflow-x-auto">
+                <ResponsiveContainer width="100%" height={250} minWidth={280}>
+                  <BarChart data={financeChartData} barGap={2}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      className="opacity-30"
+                    />
+                    <XAxis dataKey="month" className="text-xs" />
+                    <YAxis
+                      className="text-xs"
+                      width={40}
+                      tickFormatter={(value: number) =>
+                        value >= 1000 ? `${Math.round(value / 1000)}k` : `${value}`
+                      }
+                    />
+                    <Tooltip
+                      formatter={(value) => formatAFN(Number(value))}
+                      contentStyle={{
+                        backgroundColor: "hsl(var(--background))",
+                        border: "1px solid hsl(var(--border))",
+                        borderRadius: "8px",
+                      }}
+                    />
+                    <Legend />
+                    <Bar
+                      dataKey="Income"
+                      fill="hsl(var(--chart-2))"
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="Expenses"
+                      fill="hsl(var(--chart-4))"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </CardContent>
         </Card>
+      </div>
 
       <AddClassFormContent
         open={isAddClassOpen}
@@ -867,6 +1009,20 @@ export default function DashboardView() {
           </ul>
         )}
       </ResponsiveDialog>
+
+      <ClassPickerDialog
+        open={isClassPickerOpen}
+        onOpenChange={setIsClassPickerOpen}
+        classes={classes}
+        onSelect={(classId) =>
+          router.push(`/attendance?classId=${classId}`)
+        }
+      />
+
+      <CollectPaymentDialog
+        open={isCollectOpen}
+        onOpenChange={setIsCollectOpen}
+      />
     </div>
   );
 }

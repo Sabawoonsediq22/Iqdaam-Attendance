@@ -72,7 +72,8 @@ export function useExpenses(filters: ExpenseFilters = {}) {
 
 /**
  * Invalidates every cache that expense mutations can affect: the list, the
- * categories (their expense counts) and the financial summary.
+ * categories (their expense counts), the financial summary and the activity
+ * feed (the API records an expense notification).
  */
 export function useInvalidateExpenseData() {
   const queryClient = useQueryClient();
@@ -80,5 +81,9 @@ export function useInvalidateExpenseData() {
     queryClient.invalidateQueries({ queryKey: ["/api/expenses"] });
     queryClient.invalidateQueries({ queryKey: ["/api/expense-categories"] });
     queryClient.invalidateQueries({ queryKey: ["/api/financial-summary"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
+    queryClient.invalidateQueries({
+      queryKey: ["/api/notifications/unread"],
+    });
   };
 }

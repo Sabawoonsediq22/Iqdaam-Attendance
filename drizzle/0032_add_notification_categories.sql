@@ -1,0 +1,1 @@
+ALTER TABLE "user_preferences" ADD COLUMN "notification_categories" jsonb DEFAULT '{"attendance":true,"classes":true,"students":true,"fees":true,"expenses":true,"exams":true,"staff":true,"programs":true,"users":true,"reports":true,"system":true}'::jsonb NOT NULL;

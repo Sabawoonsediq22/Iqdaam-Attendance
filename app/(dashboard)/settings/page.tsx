@@ -30,6 +30,12 @@ import { Loader } from "@/components/loader";
 import { PageHeader } from "@/components/page-header";
 import ImageCropper from "@/components/ImageCropper";
 import { generateReactHelpers } from "@uploadthing/react";
+import {
+  DEFAULT_NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CATEGORY_META,
+  normalizeNotificationCategories,
+  type NotificationCategoryPreferences,
+} from "@/lib/notification-preferences";
 
 const { useUploadThing } = generateReactHelpers();
 
@@ -39,6 +45,8 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const [notifications, setNotifications] = useState(true);
   const [emailUpdates, setEmailUpdates] = useState(false);
+  const [notificationCategories, setNotificationCategories] =
+    useState<NotificationCategoryPreferences>(DEFAULT_NOTIFICATION_CATEGORIES);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isSavingPreferences, setIsSavingPreferences] = useState(false);
@@ -65,6 +73,9 @@ export default function SettingsPage() {
           const preferences = await response.json();
           setNotifications(preferences.pushNotifications);
           setEmailUpdates(preferences.emailUpdates);
+          setNotificationCategories(
+            normalizeNotificationCategories(preferences.notificationCategories)
+          );
         }
       } catch (error) {
         console.error("Failed to load preferences:", error);
@@ -153,6 +164,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           pushNotifications: notifications,
           emailUpdates: emailUpdates,
+          notificationCategories,
         }),
       });
 
@@ -402,15 +414,15 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Preferences */}
+        {/* Appearance */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Bell className="h-5 w-5" />
-              Preferences
+              <Sun className="h-5 w-5" />
+              Appearance
             </CardTitle>
             <CardDescription>
-              Customize your app experience and notifications
+              Customize how Attendly looks on this device
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
@@ -447,74 +459,118 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <Separator />
-
-              {(session?.user as ExtendedUser)?.role === "admin" && (
-                <>
-                  <div className="flex items-center justify-between p-4 rounded-lg bg-muted/30 border">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-md bg-primary/10">
-                          <Bell className="h-4 w-4 text-primary" />
-                        </div>
-                        <Label>Push Notifications</Label>
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        Receive notifications about attendance updates
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {!preferencesLoaded && (
-                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      )}
-                      <Switch
-                        checked={notifications}
-                        onCheckedChange={setNotifications}
-                        disabled={!preferencesLoaded || isSavingPreferences}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between p-4 rounded-lg bg-muted/30 border">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-md bg-success/10">
-                          <Mail className="h-4 w-4 text-success" />
-                        </div>
-                        <Label>Email Updates</Label>
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        Receive email summaries of attendance reports
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {!preferencesLoaded && (
-                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      )}
-                      <Switch
-                        checked={emailUpdates}
-                        onCheckedChange={setEmailUpdates}
-                        disabled={!preferencesLoaded || isSavingPreferences}
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
             </div>
-
-            {(session?.user as ExtendedUser)?.role === "admin" && (
-              <Button
-                onClick={handleSavePreferences}
-                disabled={isSavingPreferences || !preferencesLoaded}
-                className="w-full"
-              >
-                <Bell className="h-4 w-4 mr-2" />
-                {isSavingPreferences ? "Saving..." : "Save Preferences"}
-              </Button>
-            )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Notification preference center */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Bell className="h-5 w-5" />
+            Notification Preferences
+          </CardTitle>
+          <CardDescription>
+            Choose how you hear from Attendly and which activity matters to you.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <div className="rounded-md bg-primary/10 p-1.5">
+                    <Bell className="h-4 w-4 text-primary" />
+                  </div>
+                  <Label htmlFor="pref-in-app">In-app notifications</Label>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Show activity in the bell, inbox and dashboard.
+                </p>
+              </div>
+              <Switch
+                id="pref-in-app"
+                checked={notifications}
+                onCheckedChange={setNotifications}
+                disabled={!preferencesLoaded || isSavingPreferences}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-4">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <div className="rounded-md bg-success/10 p-1.5">
+                    <Mail className="h-4 w-4 text-success" />
+                  </div>
+                  <Label htmlFor="pref-email">Email updates</Label>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Also send matching notifications to your email.
+                </p>
+              </div>
+              <Switch
+                id="pref-email"
+                checked={emailUpdates}
+                onCheckedChange={setEmailUpdates}
+                disabled={!preferencesLoaded || isSavingPreferences}
+              />
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div>
+              <p className="text-sm font-medium">Notify me about</p>
+              <p className="text-sm text-muted-foreground">
+                Turn a category off to stop both in-app and email delivery for
+                it.
+              </p>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {NOTIFICATION_CATEGORY_META.map((category) => (
+                <div
+                  key={category.id}
+                  className="flex items-start justify-between gap-3 rounded-lg border p-4"
+                >
+                  <div className="space-y-0.5">
+                    <Label
+                      htmlFor={`pref-category-${category.id}`}
+                      className="cursor-pointer"
+                    >
+                      {category.label}
+                    </Label>
+                    <p className="text-sm text-muted-foreground">
+                      {category.description}
+                    </p>
+                  </div>
+                  <Switch
+                    id={`pref-category-${category.id}`}
+                    checked={notificationCategories[category.id]}
+                    onCheckedChange={(checked) =>
+                      setNotificationCategories((previous) => ({
+                        ...previous,
+                        [category.id]: checked,
+                      }))
+                    }
+                    disabled={!preferencesLoaded || isSavingPreferences}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <Button
+            onClick={handleSavePreferences}
+            disabled={isSavingPreferences || !preferencesLoaded}
+            className="w-full"
+          >
+            <Bell className="h-4 w-4 mr-2" />
+            {isSavingPreferences ? "Saving..." : "Save Preferences"}
+          </Button>
+        </CardContent>
+      </Card>
 
       {/* Danger Zone */}
       <Card className="border-destructive/50">

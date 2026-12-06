@@ -39,19 +39,17 @@ export async function DELETE(request: NextRequest) {
     // Delete the classes
     await db.delete(classes).where(inArray(classes.id, ids));
 
-    // Create notifications for each deleted class
+    // One summary notification for the whole batch — a bulk delete must not
+    // flood the activity feed with one row per class.
     try {
-      for (const cls of classesToDelete) {
-        await createNotification({
-          ...notificationTemplates.classDeleted(
-            cls.name,
-            session.user.name
-          ),
-          entityId: cls.id,
-        });
-      }
+      await createNotification(
+        notificationTemplates.classesDeleted(
+          classesToDelete.length,
+          session.user.name
+        )
+      );
     } catch (error) {
-      console.error("Failed to create notifications for bulk deletion:", error);
+      console.error("Failed to create notification for bulk deletion:", error);
     }
 
     return NextResponse.json({

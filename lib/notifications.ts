@@ -1,8 +1,13 @@
-import { storage } from "./storage";
 import { db } from "./db";
-import { userPreferences, users } from "./schema";
-import { eq } from "drizzle-orm";
+import { notifications, userPreferences, users } from "./schema";
+import { and, eq, gte, inArray, isNull } from "drizzle-orm";
 import { sendNotificationEmail } from "./email";
+import {
+  normalizeNotificationCategories,
+  notificationCategoryFor,
+  type NotificationCategory,
+} from "./notification-preferences";
+import { publishNotificationsCreated } from "./notification-events";
 
 export interface NotificationData {
   title: string;
@@ -22,69 +27,148 @@ export interface NotificationData {
   entityId?: string;
   actorName?: string;
   action?: string;
+  /**
+   * Optional preference category override. Defaults to the category implied
+   * by `entityType`/`type` (see lib/notification-preferences.ts).
+   */
+  category?: NotificationCategory;
 }
 
+/** Suppress the same actor repeating the same action on the same record. */
+const DEDUPE_WINDOW_MS = 30 * 1000;
+
+async function resolveRecipientIds(userIds?: string[]): Promise<string[]> {
+  if (userIds && userIds.length > 0) {
+    return [...new Set(userIds)];
+  }
+
+  // No explicit recipients keeps the historical behaviour: everyone.
+  const allUsers = await db.select({ id: users.id }).from(users);
+  return allUsers.map((user) => user.id);
+}
+
+/**
+ * A retry/double-submit writes the same event twice. Entity-scoped events can
+ * be safely collapsed for a short window; events without an entity id are
+ * never deduped (two different pending users must both be reported).
+ */
+async function isRecentDuplicate(
+  userId: string,
+  data: NotificationData
+): Promise<boolean> {
+  if (!data.entityId) return false;
+
+  const since = new Date(Date.now() - DEDUPE_WINDOW_MS);
+  const rows = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.userId, userId),
+        eq(notifications.title, data.title),
+        eq(notifications.type, data.type),
+        gte(notifications.createdAt, since),
+        data.entityType
+          ? eq(notifications.entityType, data.entityType)
+          : isNull(notifications.entityType),
+        eq(notifications.entityId, data.entityId),
+        data.action
+          ? eq(notifications.action, data.action)
+          : isNull(notifications.action)
+      )
+    )
+    .limit(1);
+
+  return rows.length > 0;
+}
+
+/**
+ * Central notification service.
+ *
+ * One event fans out to the alert channels each recipient has enabled:
+ *   - in-app  → the notifications table (bell, page, dashboard activity)
+ *   - email   → Resend, best-effort and never blocking the DB write
+ *
+ * Recipients and preferences are loaded in two queries, not per user. The
+ * category map decides whether the recipient wants this kind of event at all;
+ * the two channel flags then decide how it is delivered.
+ */
 export const createNotification = async (
   data: NotificationData,
   userIds?: string[],
 ) => {
   try {
-    // If no specific users provided, create notification for all users (legacy behavior)
-    if (!userIds || userIds.length === 0) {
-      // Get all user IDs
-      const allUsers = await db.select({ id: users.id }).from(users);
-      userIds = allUsers.map((user) => user.id);
-    }
+    const recipientIds = await resolveRecipientIds(userIds);
+    if (recipientIds.length === 0) return 0;
 
-    // Create notification for each specified user, checking their preferences
-    for (const userId of userIds) {
-      // Get user preferences
-      const preferences = await db
+    const [recipients, preferences] = await Promise.all([
+      db
+        .select({ id: users.id, email: users.email, name: users.name })
+        .from(users)
+        .where(inArray(users.id, recipientIds)),
+      db
         .select()
         .from(userPreferences)
-        .where(eq(userPreferences.userId, userId))
-        .limit(1);
+        .where(inArray(userPreferences.userId, recipientIds)),
+    ]);
 
-      // Get user email for sending emails
-      const user = await db
-        .select({ email: users.email, name: users.name })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
+    const preferencesByUser = new Map(
+      preferences.map((preference) => [preference.userId, preference])
+    );
+    const category = notificationCategoryFor(data);
+    const createdFor: string[] = [];
 
-      if (user.length === 0) continue;
+    await Promise.all(
+      recipients.map(async (user) => {
+        const preference = preferencesByUser.get(user.id);
 
-      // Default preferences: push notifications enabled, email updates disabled
-      const pushNotificationsEnabled =
-        preferences.length === 0 || preferences[0].pushNotifications;
-      const emailUpdatesEnabled =
-        preferences.length > 0 && preferences[0].emailUpdates;
+        // No row means "use defaults": in-app on, email off, all categories on.
+        const categoryPreferences = normalizeNotificationCategories(
+          preference?.notificationCategories
+        );
+        if (!categoryPreferences[category]) return;
 
-      // Create push notification if enabled
-      if (pushNotificationsEnabled) {
-        await storage.createNotification({
-          ...data,
-          userId,
-        });
-      }
+        if (await isRecentDuplicate(user.id, data)) return;
 
-      // Send email notification if enabled
-      if (emailUpdatesEnabled) {
-        try {
-          await sendNotificationEmail({
-            email: user[0].email,
+        const pushEnabled = preference ? preference.pushNotifications : true;
+        if (pushEnabled) {
+          // Build the row explicitly so the template-only `category` field is
+          // never passed to Drizzle as an unknown column.
+          await db.insert(notifications).values({
             title: data.title,
             message: data.message,
             type: data.type,
+            entityType: data.entityType,
+            entityId: data.entityId,
+            actorName: data.actorName,
+            action: data.action,
+            userId: user.id,
           });
-        } catch (emailError) {
-          console.error("Failed to send notification email:", emailError);
-          // Continue with other notifications even if email fails
+          createdFor.push(user.id);
         }
-      }
-    }
+
+        const emailEnabled = preference ? preference.emailUpdates : false;
+        if (emailEnabled) {
+          try {
+            await sendNotificationEmail({
+              email: user.email,
+              title: data.title,
+              message: data.message,
+              type: data.type,
+            });
+          } catch (emailError) {
+            // A failed email must never lose the in-app record or block others.
+            console.error("Failed to send notification email:", emailError);
+          }
+        }
+      })
+    );
+
+    publishNotificationsCreated(createdFor);
+    return createdFor.length;
   } catch (error) {
     console.error("Failed to create notification:", error);
+    return 0;
   }
 };
 
@@ -111,6 +195,17 @@ export const notificationTemplates = {
   classDeleted: (className: string, actorName: string) => ({
     title: "Class Deleted",
     message: `**${actorName}** deleted the class "${className}".`,
+    type: "warning" as const,
+    entityType: "class" as const,
+    actorName,
+    action: "deleted",
+  }),
+
+  // Batch counterpart of `classDeleted`: a bulk delete is one activity row,
+  // not one row per class, so the feed stays readable.
+  classesDeleted: (count: number, actorName: string) => ({
+    title: "Classes Deleted",
+    message: `**${actorName}** deleted ${count} class${count === 1 ? "" : "es"}.`,
     type: "warning" as const,
     entityType: "class" as const,
     actorName,
@@ -351,6 +446,7 @@ export const notificationTemplates = {
     title: "Sync Completed",
     message: `Successfully synced ${itemsSynced} items when connection was restored.`,
     type: "success" as const,
+    category: "system" as const,
   }),
 
   offlineMode: () => ({
@@ -358,6 +454,7 @@ export const notificationTemplates = {
     message:
       "You are currently working offline. Changes will be synced when connection is restored.",
     type: "warning" as const,
+    category: "system" as const,
   }),
 
   onlineRestored: () => ({
@@ -365,6 +462,7 @@ export const notificationTemplates = {
     message:
       "Internet connection has been restored. Syncing pending changes...",
     type: "success" as const,
+    category: "system" as const,
   }),
 
   scheduledReportCreated: (email: string, type: string, actorName: string) => ({
@@ -372,6 +470,7 @@ export const notificationTemplates = {
     message: `**${actorName}** scheduled a ${type} report to be sent to ${email}.`,
     type: "success" as const,
     entityType: "attendance" as const,
+    category: "reports" as const,
     actorName,
     action: "scheduled",
   }),
@@ -381,6 +480,7 @@ export const notificationTemplates = {
     message: `**${actorName}** stopped the ${type} report scheduled for ${email}.`,
     type: "warning" as const,
     entityType: "attendance" as const,
+    category: "reports" as const,
     actorName,
     action: "stopped",
   }),
@@ -390,6 +490,7 @@ export const notificationTemplates = {
     message: `**${actorName}** resumed the ${type} report scheduled for ${email}.`,
     type: "success" as const,
     entityType: "attendance" as const,
+    category: "reports" as const,
     actorName,
     action: "resumed",
   }),
@@ -399,6 +500,7 @@ export const notificationTemplates = {
     message: `**${actorName}** removed the ${type} report scheduled for ${email}.`,
     type: "warning" as const,
     entityType: "attendance" as const,
+    category: "reports" as const,
     actorName,
     action: "removed",
   }),
@@ -408,6 +510,7 @@ export const notificationTemplates = {
     message: `Failed to send ${type} report to ${email}. Error: ${error}`,
     type: "error" as const,
     entityType: "attendance" as const,
+    category: "reports" as const,
     action: "failed",
   }),
 

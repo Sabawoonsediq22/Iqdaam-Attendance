@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
 import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Banknote,
   Bell,
   BookOpen,
+  CheckCircle,
   ClipboardCheck,
   DollarSign,
   FileText,
@@ -44,6 +54,9 @@ import {
   useGlobalSearch,
 } from "@/hooks/use-global-search";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { ClassPickerDialog } from "@/components/class-picker-dialog";
+import { CollectPaymentDialog } from "@/components/collect-payment-dialog";
+import type { ClassWithTeacher } from "@/lib/schema";
 import { cn, getInitials, getStudentAvatarSrc } from "@/lib/utils";
 
 interface NavItem {
@@ -175,6 +188,10 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Record actions launched from the palette (they open their own surface).
+  const [classPickerOpen, setClassPickerOpen] = useState(false);
+  const [collectOpen, setCollectOpen] = useState(false);
+  const [collectStudentId, setCollectStudentId] = useState<string | null>(null);
   const isMac = useIsMac();
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -185,6 +202,13 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
 
   const { data, isFetching } = useGlobalSearch(debouncedQuery);
   const results = data ?? EMPTY_GLOBAL_SEARCH;
+
+  // Loaded only when the class picker opens; the palette itself never needs
+  // the full roster.
+  const { data: allClasses = [] } = useQuery<ClassWithTeacher[]>({
+    queryKey: ["/api/classes"],
+    enabled: classPickerOpen,
+  });
 
   // ⌘K / Ctrl+K toggles the palette from anywhere in the dashboard. Clearing
   // the query here (and in the handlers below) keeps resets event-driven —
@@ -224,6 +248,19 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
     router.push(href);
   };
 
+  const openClassPicker = () => {
+    setQuery("");
+    setOpen(false);
+    setClassPickerOpen(true);
+  };
+
+  const openCollect = (studentId: string | null = null) => {
+    setQuery("");
+    setOpen(false);
+    setCollectStudentId(studentId);
+    setCollectOpen(true);
+  };
+
   // Focus the search field as soon as the surface mounts. This matters on
   // mobile, where the drawer's close button otherwise wins the auto-focus.
   const focusInput = (event: Event) => {
@@ -250,6 +287,27 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
     </CommandGroup>
   );
 
+  const renderActionGroup = () => (
+    <CommandGroup heading="Actions">
+      <CommandItem
+        value="action-take-attendance"
+        onSelect={openClassPicker}
+        className="gap-3"
+      >
+        <CheckCircle className="h-4 w-4 text-success" aria-hidden />
+        <span>Take attendance…</span>
+      </CommandItem>
+      <CommandItem
+        value="action-collect-payment"
+        onSelect={() => openCollect()}
+        className="gap-3"
+      >
+        <Banknote className="h-4 w-4 text-primary" aria-hidden />
+        <span>Collect payment…</span>
+      </CommandItem>
+    </CommandGroup>
+  );
+
   const palette = (
     <Command shouldFilter={false} className={COMMAND_CLASSES}>
       <CommandInput
@@ -265,29 +323,43 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
             {results.students.length > 0 && (
               <CommandGroup heading="Students">
                 {results.students.map((student) => (
-                  <CommandItem
-                    key={student.id}
-                    value={`student-${student.id}`}
-                    onSelect={() => go(`/students/${student.id}`)}
-                    className="gap-3"
-                  >
-                    <Avatar className="h-8 w-8">
-                      <AvatarImage
-                        src={getStudentAvatarSrc(student.avatar, student.gender)}
-                        alt=""
+                  <Fragment key={student.id}>
+                    <CommandItem
+                      value={`student-${student.id}`}
+                      onSelect={() => go(`/students/${student.id}`)}
+                      className="gap-3"
+                    >
+                      <Avatar className="h-8 w-8">
+                        <AvatarImage
+                          src={getStudentAvatarSrc(student.avatar, student.gender)}
+                          alt=""
+                        />
+                        <AvatarFallback className="text-xs">
+                          {getInitials(student.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{student.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {student.studentId ? `${student.studentId} · ` : ""}
+                          {student.fatherName}
+                        </p>
+                      </div>
+                    </CommandItem>
+                    <CommandItem
+                      value={`collect-${student.id}`}
+                      onSelect={() => openCollect(student.id)}
+                      className="gap-3"
+                    >
+                      <Banknote
+                        className="h-4 w-4 text-primary"
+                        aria-hidden
                       />
-                      <AvatarFallback className="text-xs">
-                        {getInitials(student.name)}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{student.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {student.studentId ? `${student.studentId} · ` : ""}
-                        {student.fatherName}
-                      </p>
-                    </div>
-                  </CommandItem>
+                      <span className="truncate">
+                        Collect payment · {student.name}
+                      </span>
+                    </CommandItem>
+                  </Fragment>
                 ))}
               </CommandGroup>
             )}
@@ -321,25 +393,39 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
             {results.classes.length > 0 && (
               <CommandGroup heading="Classes">
                 {results.classes.map((cls) => (
-                  <CommandItem
-                    key={cls.id}
-                    value={`class-${cls.id}`}
-                    onSelect={() =>
-                      go(`/classes?q=${encodeURIComponent(cls.name)}`)
-                    }
-                    className="gap-3"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                      <BookOpen className="h-4 w-4" aria-hidden />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{cls.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {cls.time}
-                        {cls.endTime ? ` – ${cls.endTime}` : ""} · {cls.teacher}
-                      </p>
-                    </div>
-                  </CommandItem>
+                  <Fragment key={cls.id}>
+                    <CommandItem
+                      value={`class-${cls.id}`}
+                      onSelect={() =>
+                        go(`/classes?q=${encodeURIComponent(cls.name)}`)
+                      }
+                      className="gap-3"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                        <BookOpen className="h-4 w-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{cls.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {cls.time}
+                          {cls.endTime ? ` – ${cls.endTime}` : ""} · {cls.teacher}
+                        </p>
+                      </div>
+                    </CommandItem>
+                    <CommandItem
+                      value={`attendance-${cls.id}`}
+                      onSelect={() => go(`/attendance?classId=${cls.id}`)}
+                      className="gap-3"
+                    >
+                      <CheckCircle
+                        className="h-4 w-4 text-success"
+                        aria-hidden
+                      />
+                      <span className="truncate">
+                        Take attendance · {cls.name}
+                      </span>
+                    </CommandItem>
+                  </Fragment>
                 ))}
               </CommandGroup>
             )}
@@ -377,9 +463,16 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
                 {renderNavGroup()}
               </>
             )}
+
+            <CommandSeparator />
+            {renderActionGroup()}
           </>
         ) : (
-          renderNavGroup()
+          <>
+            {renderActionGroup()}
+            <CommandSeparator />
+            {renderNavGroup()}
+          </>
         )}
       </CommandList>
     </Command>
@@ -431,6 +524,19 @@ export function GlobalSearch({ role }: GlobalSearchProps) {
           </DrawerContent>
         </Drawer>
       )}
+
+      <ClassPickerDialog
+        open={classPickerOpen}
+        onOpenChange={setClassPickerOpen}
+        classes={allClasses}
+        onSelect={(classId) => go(`/attendance?classId=${classId}`)}
+      />
+
+      <CollectPaymentDialog
+        open={collectOpen}
+        onOpenChange={setCollectOpen}
+        studentId={collectStudentId}
+      />
     </>
   );
 }

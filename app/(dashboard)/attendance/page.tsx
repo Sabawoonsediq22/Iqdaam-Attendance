@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  Suspense,
+} from "react";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
@@ -18,21 +23,15 @@ import {
   CheckCircle,
   XCircle,
   Clock,
-  MoreVertical,
   Save,
   Loader2,
   ArrowLeft,
+  ArrowRight,
 } from "lucide-react";
 import type { ClassWithTeacher, Student, Attendance } from "@/lib/schema";
 import AttendanceClassSelector from "@/components/AttendanceClassSelector";
 import Link from "next/link";
 import { backLabelFor, resolveBackHref, useOriginParam } from "@/hooks/use-origin";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Tooltip,
   TooltipContent,
@@ -44,6 +43,55 @@ import { Loader } from "@/components/loader";
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { isAfter, startOfDay, format, parseISO } from "date-fns";
 import { getStudentAvatarSrc } from "@/lib/utils";
+import { parseTime, timeToMinutes } from "@/lib/time";
+
+const LAST_CLASS_STORAGE_KEY = "attendly:last-attendance-class";
+
+const subscribeStorage = (onChange: () => void) => {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+};
+
+/**
+ * Remember the last class the admin marked attendance for, so opening the
+ * page again lands on that class instead of an empty sheet. Read through
+ * useSyncExternalStore so the server snapshot (null) and the hydrated
+ * client value differ safely without an effect-driven setState.
+ */
+function useLastAttendanceClass() {
+  return useSyncExternalStore(
+    subscribeStorage,
+    () => window.localStorage.getItem(LAST_CLASS_STORAGE_KEY),
+    () => null
+  );
+}
+
+/**
+ * The class to open after "Save & next". Classes are ordered by schedule, so
+ * the next one is the following class at the same start time; when the
+ * current class is the last in its time slot, the next time slot is used.
+ * The list wraps around so a full pass eventually covers every class.
+ */
+function findNextClass(
+  classes: ClassWithTeacher[],
+  currentId: string
+): ClassWithTeacher | null {
+  if (classes.length < 2) return null;
+
+  const ordered = [...classes].sort((a, b) => {
+    const aTime = parseTime(a.time);
+    const bTime = parseTime(b.time);
+    const aMinutes = aTime ? timeToMinutes(aTime) : Number.MAX_SAFE_INTEGER;
+    const bMinutes = bTime ? timeToMinutes(bTime) : Number.MAX_SAFE_INTEGER;
+    if (aMinutes !== bMinutes) return aMinutes - bMinutes;
+    // Same slot: keep a stable order so repeated clicks advance predictably.
+    return a.name.localeCompare(b.name);
+  });
+
+  const index = ordered.findIndex((cls) => cls.id === currentId);
+  if (index === -1) return ordered[0] ?? null;
+  return ordered[(index + 1) % ordered.length] ?? null;
+}
 
 function AttendancePageContent() {
   // Class explicitly chosen in the UI (null = nothing picked yet)
@@ -66,6 +114,9 @@ function AttendancePageContent() {
   // Bumped whenever pending marks are dropped — the toast itself fires from
   // an effect below, since side effects aren't safe during render.
   const [discardCount, setDiscardCount] = useState(0);
+  // Which save button started the in-flight request, so only that button shows
+  // a spinner (both used to spin because they shared the mutation state).
+  const [saveIntent, setSaveIntent] = useState<"save" | "next" | null>(null);
 
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -81,17 +132,43 @@ function AttendancePageContent() {
 
   // Use all classes for attendance (no status filtering needed)
   const classes = allClasses;
+  const lastClassId = useLastAttendanceClass();
 
-  // Class to show: an explicit user pick wins, otherwise the class from the
-  // URL (?classId=...) — applied only once the roster has loaded and that
-  // class really exists. Derived during render rather than synced inside an
-  // effect, so there is no extra render pass and no stale URL value.
+  // Class to show: an explicit user pick wins, then the class from the URL
+  // (?classId=...), then the class last marked — each applied only once the
+  // roster has loaded and that class really exists. Derived during render
+  // rather than synced inside an effect, so there is no extra render pass
+  // and no stale value.
   const urlClassId = searchParams.get("classId") ?? "";
   const selectedClass =
     pickedClass ??
     (urlClassId && classes.some((cls) => cls.id === urlClassId)
       ? urlClassId
+      : lastClassId && classes.some((cls) => cls.id === lastClassId)
+      ? lastClassId
       : "");
+
+  // A class arriving through a deep link becomes the new "last class" so the
+  // next visit without a query string lands there too. Side effect only —
+  // no state is written here.
+  useEffect(() => {
+    if (urlClassId && classes.some((cls) => cls.id === urlClassId)) {
+      try {
+        window.localStorage.setItem(LAST_CLASS_STORAGE_KEY, urlClassId);
+      } catch {
+        // localStorage can be unavailable (private mode); memory still works.
+      }
+    }
+  }, [urlClassId, classes]);
+
+  const handleClassChange = (classId: string) => {
+    setPickedClass(classId);
+    try {
+      window.localStorage.setItem(LAST_CLASS_STORAGE_KEY, classId);
+    } catch {
+      // ignore
+    }
+  };
 
   // The class on screen (undefined until one resolves) and its start date —
   // attendance for a class can only be recorded from that date onward.
@@ -218,8 +295,6 @@ function AttendancePageContent() {
     },
   });
 
-  const isSavingAttendance = saveAttendanceMutation.isPending;
-
   const handleStatusChange = (
     studentId: string,
     status: "present" | "absent" | "late"
@@ -241,7 +316,7 @@ function AttendancePageContent() {
     }));
   };
 
-  const handleSaveAttendance = async () => {
+  const handleSaveAttendance = async (advanceToNextClass = false) => {
     if (!selectedClass || !selectedDate) return;
 
     // Check if the selected date is in the future
@@ -292,9 +367,31 @@ function AttendancePageContent() {
       return;
     }
 
-    await saveAttendanceMutation.mutateAsync(attendanceData);
+    setSaveIntent(advanceToNextClass ? "next" : "save");
+    try {
+      await saveAttendanceMutation.mutateAsync(attendanceData);
+    } catch {
+      // onError already showed the reason; don't advance on a failed save.
+      return;
+    } finally {
+      setSaveIntent(null);
+    }
+
+    // "Save & next" advances to the next class in schedule order (same start
+    // time first, then the following time slot) and resets the date to today,
+    // so an admin can work through every class in one flow.
+    if (advanceToNextClass) {
+      const nextClass = findNextClass(classes, selectedClass);
+      if (nextClass && nextClass.id !== selectedClass) {
+        handleClassChange(nextClass.id);
+        setSelectedDate(format(new Date(), "yyyy-MM-dd"));
+      }
+    }
   };
 
+  const isSavingAttendance = saveAttendanceMutation.isPending;
+  const isSavingCurrent = isSavingAttendance && saveIntent === "save";
+  const isSavingNext = isSavingAttendance && saveIntent === "next";
   const hasPendingChanges = Object.keys(localAttendance).length > 0;
   const isAttendanceAlreadyTaken = attendance.length > 0;
   const isFutureDate = selectedDate
@@ -352,7 +449,7 @@ function AttendancePageContent() {
             <AttendanceClassSelector
               classes={classes}
               selectedClass={selectedClass}
-              onClassChange={setPickedClass}
+              onClassChange={handleClassChange}
             />
           </div>
 
@@ -411,36 +508,6 @@ function AttendancePageContent() {
                   <Badge variant="secondary">
                     {students.length} students
                   </Badge>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon">
-                        <MoreVertical />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-40">
-                      <DropdownMenuItem
-                        onClick={() => handleBulkStatusChange("present")}
-                        className="cursor-pointer"
-                      >
-                        <CheckCircle className="mr-2 text-success" />
-                        Present
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => handleBulkStatusChange("late")}
-                        className="cursor-pointer"
-                      >
-                        <Clock className="mr-2 text-warning" />
-                        Late
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => handleBulkStatusChange("absent")}
-                        className="cursor-pointer"
-                      >
-                        <XCircle className="mr-2 text-destructive" />
-                        Absent
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
                 </div>
               </div>
             </CardHeader>
@@ -463,6 +530,38 @@ function AttendancePageContent() {
               </CardContent>
             ) : (
               <CardContent>
+                <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-2">
+                  <span className="px-1 text-xs font-medium text-muted-foreground">
+                    Mark all:
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkStatusChange("present")}
+                    disabled={students.length === 0}
+                  >
+                    <CheckCircle className="text-success" />
+                    Present
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkStatusChange("late")}
+                    disabled={students.length === 0}
+                  >
+                    <Clock className="text-warning" />
+                    Late
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleBulkStatusChange("absent")}
+                    disabled={students.length === 0}
+                  >
+                    <XCircle className="text-destructive" />
+                    Absent
+                  </Button>
+                </div>
                 <div className="grid lg:grid-cols-2 gap-3 sm:gap-4">
                   {students.map((student) => {
                     const studentAttendance = getStudentAttendance(student.id);
@@ -578,25 +677,43 @@ function AttendancePageContent() {
               </CardContent>
             )}
 
-            {/* Save Attendance Button */}
-            <div className="flex justify-center items-center py-6 border-t">
+            {/* Save Attendance Buttons */}
+            <div className="flex flex-col sm:flex-row justify-center items-center gap-3 py-6 border-t">
               <Button
-                onClick={handleSaveAttendance}
+                onClick={() => handleSaveAttendance(false)}
                 disabled={
                   !hasPendingChanges || isSavingAttendance || isFutureDate
                 }
                 size="lg"
               >
-                {isSavingAttendance ? <Loader2 className="animate-spin" /> : <Save />}
+                {isSavingCurrent ? <Loader2 className="animate-spin" /> : <Save />}
                 {isFutureDate
                   ? "Future Date Not Allowed"
-                  : isSavingAttendance
+                  : isSavingCurrent
                   ? "Saving..."
                   : hasPendingChanges
                   ? isAttendanceAlreadyTaken
                     ? "Update Attendance"
                     : "Save Attendance"
                   : "All Changes Saved"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => handleSaveAttendance(true)}
+                disabled={
+                  !hasPendingChanges ||
+                  isSavingAttendance ||
+                  isFutureDate ||
+                  classes.length <= 1
+                }
+                size="lg"
+              >
+                {isSavingNext ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <ArrowRight />
+                )}
+                {isSavingNext ? "Saving..." : "Save & next class"}
               </Button>
             </div>
           </Card>

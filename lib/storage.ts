@@ -17,7 +17,7 @@ import {
   studentClasses,
 } from "./schema";
 import { db } from "./db";
-import { eq, and, sql, SQL } from "drizzle-orm";
+import { eq, and, desc, sql, SQL } from "drizzle-orm";
 
 /**
  * All storage reads and writes share the application's single `pg` pool
@@ -73,9 +73,11 @@ export interface IStorage {
   getAllNotifications(): Promise<Notification[]>;
   getNotificationsForUser(userId: string): Promise<Notification[]>;
   getUnreadNotificationsCount(): Promise<number>;
+  getUnreadNotificationsCountForUser(userId: string): Promise<number>;
   createNotification(notification: InsertNotification): Promise<Notification>;
   markNotificationAsRead(id: string): Promise<boolean>;
   markAllNotificationsAsRead(): Promise<boolean>;
+  markAllNotificationsAsReadForUser(userId: string): Promise<number>;
   deleteNotification(id: string): Promise<boolean>;
 }
 
@@ -310,12 +312,15 @@ export class DrizzleStorage implements IStorage {
   }
 
   async getNotificationsForUser(userId: string): Promise<Notification[]> {
+    // Newest first: every consumer is a feed. The cap keeps the payload and
+    // the client-side filter work bounded while still covering the retention
+    // window (notifications are deleted after 7 days).
     return await getDb()
       .select()
       .from(notifications)
       .where(eq(notifications.userId, userId))
-      .orderBy(notifications.createdAt)
-      .limit(500); // Increased limit but still reasonable
+      .orderBy(desc(notifications.createdAt))
+      .limit(200);
   }
 
   async getUnreadNotificationsCount(): Promise<number> {
@@ -324,6 +329,16 @@ export class DrizzleStorage implements IStorage {
       .from(notifications)
       .where(eq(notifications.isRead, false));
     return result.length;
+  }
+
+  async getUnreadNotificationsCountForUser(userId: string): Promise<number> {
+    const result = await getDb()
+      .select({ value: sql<number>`count(*)::int` })
+      .from(notifications)
+      .where(
+        and(eq(notifications.userId, userId), eq(notifications.isRead, false))
+      );
+    return result[0]?.value ?? 0;
   }
 
   async createNotification(
@@ -352,6 +367,19 @@ export class DrizzleStorage implements IStorage {
       .where(eq(notifications.isRead, false))
       .returning();
     return result.length > 0;
+  }
+
+  async markAllNotificationsAsReadForUser(userId: string): Promise<number> {
+    // One UPDATE for the whole user, not one per row and not limited by the
+    // feed's page size. Returns the number of rows that actually changed.
+    const result = await getDb()
+      .update(notifications)
+      .set({ isRead: true })
+      .where(
+        and(eq(notifications.userId, userId), eq(notifications.isRead, false))
+      )
+      .returning({ id: notifications.id });
+    return result.length;
   }
 
   async deleteNotification(id: string): Promise<boolean> {
