@@ -288,31 +288,49 @@ function DashboardSkeleton() {
   );
 }
 
-/* Users: card of user tiles (ring-muted avatar, name, badges under the name) */
+/* Users: PageHeader + CardHeader (title + Create User) + user tiles grid */
 function UsersSkeleton({ rows }: { rows: number }) {
   return (
-    <div className="flex flex-col gap-3" aria-hidden>
-      {/* User tiles */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 pt-4">
-        {Array.from({ length: rows }).map((_, i) => (
-          <div
-            key={i}
-            className="flex items-center gap-3 sm:gap-4 rounded-lg border bg-card p-3 sm:p-4"
-          >
-            <SkeletonBlock
-              className="h-12 w-12 shrink-0 rounded-full ring-2 ring-muted sm:h-14 sm:w-14 md:h-16 md:w-16"
-            />
-            <div className="min-w-0 flex-1 space-y-2">
-              <SkeletonBlock className="h-3.5 w-2/3 rounded-full" />
-              <SkeletonBlock className="h-2.5 w-1/2 rounded-full" />
-              <div className="flex gap-1.5">
-                <SkeletonBlock className="h-5 w-16 rounded-full" />
-                <SkeletonBlock className="h-5 w-20 rounded-full" />
-              </div>
-            </div>
-            <SkeletonBlock className="h-6 w-6 shrink-0 rounded-md" />
+    <div className="flex flex-col gap-6" aria-hidden>
+      {/* PageHeader */}
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-32 rounded-lg" />
+        <SkeletonBlock className="h-4 w-64 rounded-full" />
+      </div>
+
+      {/* Card with header */}
+      <div className="rounded-xl border border-card-border bg-card">
+        {/* CardHeader: title + Create User button */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between p-4 sm:p-6 border-b">
+          <div className="flex items-center gap-2">
+            <SkeletonBlock className="h-5 w-5 shrink-0 rounded-md" />
+            <SkeletonBlock className="h-4 w-24 rounded-lg" />
           </div>
-        ))}
+          <SkeletonBlock className="h-9 w-32 rounded-lg" />
+        </div>
+
+        {/* CardContent: user tiles */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 p-4 sm:p-6">
+          {Array.from({ length: rows }).map((_, i) => (
+            <div
+              key={i}
+              className="flex items-center gap-3 sm:gap-4 rounded-lg border bg-card p-3 sm:p-4"
+            >
+              <SkeletonBlock
+                className="h-12 w-12 shrink-0 rounded-full ring-2 ring-muted sm:h-14 sm:w-14 md:h-16 md:w-16"
+              />
+              <div className="min-w-0 flex-1 space-y-2">
+                <SkeletonBlock className="h-3.5 w-2/3 rounded-full" />
+                <SkeletonBlock className="h-2.5 w-1/2 rounded-full" />
+                <div className="flex gap-1.5">
+                  <SkeletonBlock className="h-5 w-16 rounded-full" />
+                  <SkeletonBlock className="h-5 w-20 rounded-full" />
+                </div>
+              </div>
+              <SkeletonBlock className="h-6 w-6 shrink-0 rounded-md" />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -358,105 +376,181 @@ function StudentsSkeleton() {
   );
 }
 
-/* Classes: class cards grid — mirrors ClassCard (checkbox, header, two
-   schedule boxes, duration box, take-attendance button) */
+/* Classes: PageHeader + AddClassFormContent + ClassFilters + bulk delete bar + class cards grid */
 function ClassesSkeleton() {
   return (
-    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3" aria-hidden>
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div
-          key={i}
-          className="relative rounded-xl border border-card-border bg-card"
-        >
-          {/* Selection checkbox */}
-          <SkeletonBlock className="absolute top-3 right-3 h-5 w-5 rounded-md" />
+    <div className="flex flex-col gap-6" aria-hidden>
+      {/* PageHeader */}
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-32 rounded-lg" />
+        <SkeletonBlock className="h-4 w-80 rounded-full" />
+        <SkeletonBlock className="h-9 w-32 rounded-lg" />
+      </div>
 
-          {/* CardHeader: name + badges + actions */}
-          <div className="px-4 sm:px-6 pb-4">
-            <div className="flex items-center justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="min-w-0">
-                  <SkeletonBlock className="h-4 w-1/3 rounded-lg" />
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
-                    <SkeletonBlock className="h-5 w-14 shrink-0 rounded-full" />
+      {/* AddClassFormContent placeholder */}
+      <div className="rounded-xl border border-card-border bg-card p-4">
+        <SkeletonBlock className="h-10 w-32 rounded-lg" />
+      </div>
+
+      {/* Bulk delete bar (shown when classes selected) */}
+      <div className="sticky top-0 z-30 rounded-lg border bg-background/95 backdrop-blur p-4">
+        <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+          <div className="flex items-center gap-3">
+            <SkeletonBlock className="h-4 w-40 rounded-full" />
+            <SkeletonBlock className="h-8 w-32 rounded-lg" />
+          </div>
+          <div className="flex items-center gap-2">
+            <SkeletonBlock className="h-8 w-32 rounded-lg" />
+            <SkeletonBlock className="h-8 w-32 rounded-lg" />
+          </div>
+        </div>
+      </div>
+
+      {/* ClassFilters */}
+      <div className="rounded-lg border bg-muted/30 p-3 sm:p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
+          <div className="flex flex-wrap items-center gap-2">
+            <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+            <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+            <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
+          </div>
+        </div>
+      </div>
+
+      {/* Class cards grid */}
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div
+            key={i}
+            className="relative rounded-xl border border-card-border bg-card"
+          >
+            {/* Selection checkbox */}
+            <SkeletonBlock className="absolute top-3 right-3 h-5 w-5 rounded-md" />
+
+            {/* CardHeader: name + badges + actions */}
+            <div className="px-4 sm:px-6 pb-4">
+              <div className="flex items-center justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="min-w-0">
+                    <SkeletonBlock className="h-4 w-1/3 rounded-lg" />
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
+                      <SkeletonBlock className="h-5 w-14 shrink-0 rounded-full" />
+                    </div>
                   </div>
                 </div>
+                <SkeletonBlock className="h-8 w-8 shrink-0 rounded-lg" />
               </div>
-              <SkeletonBlock className="h-8 w-8 shrink-0 rounded-lg" />
             </div>
-          </div>
 
-          {/* CardContent: teacher + schedule boxes, duration box, action */}
-          <div className="px-4 sm:px-6 space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <SkeletonBlock className="h-12 rounded-lg border bg-muted/40" />
-              <SkeletonBlock className="h-12 rounded-lg border bg-muted/40" />
+            {/* CardContent: teacher + schedule boxes, duration box, action */}
+            <div className="px-4 sm:px-6 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <SkeletonBlock className="h-12 rounded-lg border bg-muted/40" />
+                <SkeletonBlock className="h-12 rounded-lg border bg-muted/40" />
+              </div>
+              <SkeletonBlock className="h-10 rounded-lg border bg-muted/40" />
+              <SkeletonBlock className="mt-2 h-10 w-full rounded-lg" />
             </div>
-            <SkeletonBlock className="h-10 rounded-lg border bg-muted/40" />
-            <SkeletonBlock className="mt-2 h-10 w-full rounded-lg" />
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
 
-/* Programs: card grid of name + class-count badge + description */
+/* Programs: PageHeader + card grid of name + class-count badge + description */
 function ProgramsSkeleton() {
   return (
-    <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3" aria-hidden>
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="rounded-xl border border-card-border bg-card p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <SkeletonBlock className="h-4 min-w-0 flex-1 rounded-lg" />
-              <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
+    <div className="flex flex-col gap-6" aria-hidden>
+      {/* PageHeader */}
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-32 rounded-lg" />
+        <SkeletonBlock className="h-4 w-80 rounded-full" />
+        <SkeletonBlock className="h-9 w-32 rounded-lg" />
+      </div>
+
+      {/* Card grid */}
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="rounded-xl border border-card-border bg-card p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <SkeletonBlock className="h-4 min-w-0 flex-1 rounded-lg" />
+                <SkeletonBlock className="h-5 w-16 shrink-0 rounded-full" />
+              </div>
+              <SkeletonBlock className="h-8 w-8 shrink-0 rounded-md" />
             </div>
-            <SkeletonBlock className="h-8 w-8 shrink-0 rounded-md" />
+            <div className="mt-3 space-y-2">
+              <SkeletonBlock className="h-2.5 w-full rounded-full" />
+              <SkeletonBlock className="h-2.5 w-5/6 rounded-full" />
+              <SkeletonBlock className="h-2.5 w-2/3 rounded-full" />
+            </div>
           </div>
-          <div className="mt-3 space-y-2">
-            <SkeletonBlock className="h-2.5 w-full rounded-full" />
-            <SkeletonBlock className="h-2.5 w-5/6 rounded-full" />
-            <SkeletonBlock className="h-2.5 w-2/3 rounded-full" />
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
 
-/* Teachers: avatar tiles with name + status/class badges + actions */
+/* Teachers: PageHeader + Toolbar (search + status/contract filters) + avatar tiles grid */
 function TeachersSkeleton({ rows }: { rows: number }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
-      {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="relative rounded-xl border border-card-border bg-card p-4"
-        >
-          <div className="flex items-center gap-4">
-            <SkeletonBlock className="h-12 w-12 shrink-0 rounded-full ring-2 ring-muted" />
-            <div className="min-w-0 flex-1 space-y-2 pr-7">
-              <SkeletonBlock className="h-4 w-2/3 rounded-lg" />
-              <div className="flex gap-1.5">
-                <SkeletonBlock className="h-5 w-16 rounded-full" />
-                <SkeletonBlock className="h-5 w-20 rounded-full" />
+    <div className="flex flex-col gap-6" aria-hidden>
+      {/* PageHeader */}
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-32 rounded-lg" />
+        <SkeletonBlock className="h-4 w-80 rounded-full" />
+        <SkeletonBlock className="h-9 w-32 rounded-lg" />
+      </div>
+
+      {/* Toolbar: search + status filter + contract filter */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+          <SkeletonBlock className="h-10 w-44 shrink-0 rounded-lg" />
+        </div>
+      </div>
+
+      {/* Avatar tiles grid */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div
+            key={i}
+            className="relative rounded-xl border border-card-border bg-card p-4"
+          >
+            <div className="flex items-center gap-4">
+              <SkeletonBlock className="h-12 w-12 shrink-0 rounded-full ring-2 ring-muted" />
+              <div className="min-w-0 flex-1 space-y-2 pr-7">
+                <SkeletonBlock className="h-4 w-2/3 rounded-lg" />
+                <div className="flex gap-1.5">
+                  <SkeletonBlock className="h-5 w-16 rounded-full" />
+                  <SkeletonBlock className="h-5 w-20 rounded-full" />
+                </div>
               </div>
             </div>
+            <SkeletonBlock className="absolute right-2 top-2 h-6 w-6 rounded-md" />
           </div>
-          <SkeletonBlock className="absolute right-2 top-2 h-6 w-6 rounded-md" />
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
 
-/* Exams: toolbar (search + filters) above summary cards and table rows —
+/* Exams: summary cards first, then toolbar (search + filters), then table rows —
    mirrors the real /exams layout */
 function ExamsSkeleton() {
   return (
     <div className="flex flex-col gap-4" aria-hidden>
+      {/* Summary cards */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <SkeletonBlock key={i} className="h-24 rounded-xl" />
+        ))}
+      </div>
+
       {/* Toolbar: search + filters */}
       <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
         <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
@@ -466,13 +560,6 @@ function ExamsSkeleton() {
           <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
           <SkeletonBlock className="h-10 w-52 shrink-0 rounded-lg" />
         </div>
-      </div>
-
-      {/* Summary cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <SkeletonBlock key={i} className="h-24 rounded-xl" />
-        ))}
       </div>
 
       {/* Table rows: title + type + program + window + status */}
@@ -569,11 +656,19 @@ function ExamSetupSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/* Notifications: list of separate notification Cards — filters/toolbar above
-   are static; each row is its own bordered card like the real list */
+/* Notifications: Toolbar (filters + Mark All Read) + list of separate notification Cards */
 function NotificationsSkeleton({ rows }: { rows: number }) {
   return (
     <div className="flex flex-col gap-4" aria-hidden>
+      {/* Toolbar: filter select + Mark All Read button */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SkeletonBlock className="h-10 w-44 shrink-0 rounded-lg" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
+          <SkeletonBlock className="h-9 w-32 rounded-lg" />
+        </div>
+      </div>
+
       {/* Notification rows */}
       <div className="space-y-4">
         {Array.from({ length: rows }).map((_, i) => (
@@ -822,11 +917,17 @@ function ReportsSkeleton() {
   );
 }
 
-/* Settings: 3-column (Profile / Appearance / Notification Preferences)
-   row on md+, then Danger Zone card full width — page heading above is static */
+/* Settings: PageHeader + 3-column (Profile / Appearance / Notification Preferences)
+   row on md+, then Danger Zone card full width */
 function SettingsSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
+      {/* PageHeader */}
+      <div className="space-y-2">
+        <SkeletonBlock className="h-6 w-32 rounded-lg" />
+        <SkeletonBlock className="h-4 w-80 rounded-full" />
+      </div>
+
       {/* Profile Information + Appearance + Notification Preferences */}
       <div className="grid gap-6 md:grid-cols-2">
         {/* Profile Information card */}
