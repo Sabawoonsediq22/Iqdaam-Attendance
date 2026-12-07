@@ -282,6 +282,9 @@ function AttendancePageContent() {
       queryClient.invalidateQueries({
         queryKey: ["/api/notifications/unread"],
       });
+      queryClient.invalidateQueries({
+        queryKey: ["/api/dashboard/attention"],
+      });
       setLocalAttendance({});
 
       toast.success(
