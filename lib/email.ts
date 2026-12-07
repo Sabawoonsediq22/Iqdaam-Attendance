@@ -537,3 +537,145 @@ export async function sendReportEmail({
     }
   }
 
+export interface FinancialReportEmailData {
+  email: string;
+  cadence: "weekly" | "monthly";
+  summary: {
+    range: { from: string; to: string };
+    netCashReceived: string;
+    totalExpenses: string;
+    netBalance: string;
+    outstandingFees: string;
+    byCategory: Array<{ name: string; total: string; count: number }>;
+  };
+}
+
+/** Format a decimal money string as a grouped AFN figure. */
+function formatMoney(value: string): string {
+  return `${Number(value).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ؋`;
+}
+
+/**
+ * Emailed financial overview for scheduled "financial" reports. Kept
+ * intentionally small (headline figures + category table) so it stays
+ * readable on a phone; the Reports page holds the full interactive view.
+ */
+export async function sendFinancialReportEmail({
+  email,
+  cadence,
+  summary,
+}: FinancialReportEmailData) {
+  try {
+    const apiKey = process.env.RESEND_API_KEY;
+    if (!apiKey) {
+      throw new Error("RESEND_API_KEY is not set");
+    }
+
+    const categoryRows = summary.byCategory
+      .map(
+        (row) => `
+  <tr>
+    <td style="padding: 8px; border-bottom: 1px solid #e5e7eb;">${row.name}</td>
+    <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">${row.count}</td>
+    <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">${formatMoney(row.total)}</td>
+  </tr>`
+      )
+      .join("");
+
+    const resend = new Resend(apiKey);
+    const { data, error } = await resend.emails.send({
+      from: "Attendance App <onboarding@resend.dev>",
+      to: email,
+      subject: `${cadence === "weekly" ? "Weekly" : "Monthly"} Financial Report - ${summary.range.from} to ${summary.range.to}`,
+      html: `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Financial Report</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 0; background-color: #f6f9fc; }
+    .container { max-width: 700px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); }
+    .header { background: linear-gradient(135deg, #059669 0%, #047857 100%); padding: 30px; text-align: center; color: white; }
+    .header h1 { margin: 0; font-size: 26px; font-weight: 600; }
+    .header p { margin: 10px 0 0; opacity: 0.9; }
+    .content { padding: 30px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; margin: 24px 0; }
+    .stat-card { background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 18px; text-align: center; }
+    .stat-value { font-size: 20px; font-weight: 700; color: #1e293b; }
+    .stat-label { font-size: 13px; color: #64748b; margin-top: 5px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background-color: #f8fafc; padding: 10px; text-align: left; font-weight: 600; color: #374151; border-bottom: 1px solid #e2e8f0; }
+    .footer { background-color: #f8fafc; padding: 20px 30px; text-align: center; border-top: 1px solid #e2e8f0; }
+    .footer p { color: #6b7280; margin: 0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>💰 ${cadence === "weekly" ? "Weekly" : "Monthly"} Financial Report</h1>
+      <p>${summary.range.from} to ${summary.range.to}</p>
+    </div>
+    <div class="content">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" style="color: #059669;">${formatMoney(summary.netCashReceived)}</div>
+          <div class="stat-label">Net Cash Received</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color: #dc2626;">${formatMoney(summary.totalExpenses)}</div>
+          <div class="stat-label">Expenses</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color: ${summary.netBalance.startsWith("-") ? "#dc2626" : "#059669"};">${formatMoney(summary.netBalance)}</div>
+          <div class="stat-label">Net Balance</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color: #d97706;">${formatMoney(summary.outstandingFees)}</div>
+          <div class="stat-label">Outstanding Fees</div>
+        </div>
+      </div>
+
+      ${
+        summary.byCategory.length > 0
+          ? `
+      <h3 style="color: #1e293b;">Expenses by Category</h3>
+      <table>
+        <thead>
+          <tr><th>Category</th><th style="text-align: right;">Count</th><th style="text-align: right;">Total</th></tr>
+        </thead>
+        <tbody>${categoryRows}</tbody>
+      </table>`
+          : '<p style="text-align: center; color: #6b7280; padding: 24px;">No recorded expenses in this period.</p>'
+      }
+
+      <p style="color: #374151; line-height: 1.6; margin-top: 24px;">
+        Outstanding fees are money still owed, not income. View the full
+        interactive financial report on the Reports page.
+      </p>
+    </div>
+    <div class="footer">
+      <p>This is an automated report from Attendance App.</p>
+      <p>Generated on ${new Date().toLocaleDateString()}</p>
+    </div>
+  </div>
+</body>
+</html>
+`,
+    });
+
+    if (error) {
+      console.error("Failed to send financial report email:", error);
+      return { success: false, error: error.message };
+    }
+
+    return { success: true, data };
+  } catch (error) {
+    console.error("Error sending financial report email:", error);
+    return { success: false, error: "Failed to send email" };
+  }
+}

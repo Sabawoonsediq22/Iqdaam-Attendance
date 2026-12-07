@@ -345,6 +345,53 @@ export const reports = pgTable("reports", {
     .default(sql`now()`),
 });
 
+// Relationships: One-to-many with users (createdBy, nullable so the schedule
+// survives an account deletion). Recurring email reports used by the Reports
+// page. Persisted in Postgres (not process memory) so schedules survive
+// restarts/deploys and the cron job can always find them.
+export const scheduledReports = pgTable(
+  "scheduled_reports",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    // Recipient address the report is emailed to.
+    email: text("email").notNull(),
+    // Reporting cadence — the API only accepts these two values.
+    type: varchar("type").notNull(),
+    // Which report the email contains. Attendance is the default; financial
+    // was added so schedules are no longer attendance-only.
+    reportType: varchar("report_type").notNull().default("attendance"),
+    // Optional scope filters; SET NULL keeps the schedule if a class/student
+    // is removed later (the report then falls back to the whole centre).
+    classId: varchar("class_id").references(() => classes.id, {
+      onDelete: "set null",
+    }),
+    studentId: varchar("student_id").references(() => students.id, {
+      onDelete: "set null",
+    }),
+    isActive: boolean("is_active").notNull().default(true),
+    nextRun: timestamp("next_run").notNull(),
+    createdBy: varchar("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    nextRunIdx: index("scheduled_reports_next_run_idx").on(table.nextRun),
+    typeCheck: check(
+      "scheduled_reports_type_check",
+      sql`${table.type} in ('weekly', 'monthly')`
+    ),
+    reportTypeCheck: check(
+      "scheduled_reports_report_type_check",
+      sql`${table.reportType} in ('attendance', 'financial')`
+    ),
+  })
+);
+
 // Relationships: Junction table for many-to-many between reports and attendance
 export const reportAttendance = pgTable("report_attendance", {
   id: varchar("id")
@@ -1240,6 +1287,24 @@ export const insertReportAttendanceSchema = createInsertSchema(
   id: true,
 });
 
+/**
+ * POST /api/reports/schedule body. Scope filters are optional — omitting them
+ * schedules the whole centre. Server-set columns (createdBy, nextRun,
+ * isActive) are never accepted from the client.
+ */
+export const insertScheduledReportSchema = z.object({
+  reportType: z.enum(["attendance", "financial"]).default("attendance"),
+  type: z.enum(["weekly", "monthly"]),
+  email: z.string().trim().email("Enter a valid email address"),
+  classId: z.string().uuid("Invalid class ID").optional().nullable(),
+  studentId: z.string().uuid("Invalid student ID").optional().nullable(),
+});
+
+/** PUT /api/reports/schedule?id=… body. */
+export const updateScheduledReportSchema = z.object({
+  action: z.enum(["stop", "resume"]),
+});
+
 export const insertUserSchema = createInsertSchema(users, {
   // Roles form a closed set — reject anything else at the API boundary
   // instead of trusting each caller to remember. Mirrors ROLES in lib/rbac.ts
@@ -1629,6 +1694,11 @@ export type Attendance = typeof attendance.$inferSelect;
 
 export type InsertReport = z.infer<typeof insertReportSchema>;
 export type Report = typeof reports.$inferSelect;
+
+export type ScheduledReport = typeof scheduledReports.$inferSelect;
+export type InsertScheduledReport = z.infer<
+  typeof insertScheduledReportSchema
+>;
 
 export type InsertReportAttendance = z.infer<
   typeof insertReportAttendanceSchema

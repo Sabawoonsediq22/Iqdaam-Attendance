@@ -1,0 +1,2 @@
+ALTER TABLE "scheduled_reports" ADD COLUMN "report_type" varchar DEFAULT 'attendance' NOT NULL;--> statement-breakpoint
+ALTER TABLE "scheduled_reports" ADD CONSTRAINT "scheduled_reports_report_type_check" CHECK ("scheduled_reports"."report_type" in ('attendance', 'financial'));

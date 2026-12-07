@@ -38,6 +38,7 @@ import {
   type ExportTable,
 } from "@/lib/report-export";
 import { humanizeError } from "@/lib/humanizeError";
+import { readJson } from "@/lib/read-json";
 import { toast } from "sonner";
 
 /** The server's report payload (ExportTable minus the filename). */
@@ -103,11 +104,7 @@ export function ExamReportTab() {
         `/api/exams/${examId}/reports/${kind}${params.size > 0 ? `?${params}` : ""}`,
         { cache: "no-store" }
       );
-      if (!res.ok) {
-        const result = await res.json();
-        throw new Error(result.error || "Failed to generate the report");
-      }
-      return res.json();
+      return readJson<ReportTable>(res);
     },
   });
 

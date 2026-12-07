@@ -675,9 +675,16 @@ export default function DashboardView() {
           </CardContent>
         </Card>
 
+        <Link
+          href="/reports?view=attendance&preset=today"
+          className="block rounded-lg transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
         <Card
           data-testid="stats-today's-attendance"
-          className={cn("relative bg-card", todayCardBg)}
+          className={cn(
+            "relative bg-card transition-colors hover:border-primary/40",
+            todayCardBg
+          )}
         >
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -700,10 +707,18 @@ export default function DashboardView() {
             </p>
           </CardContent>
         </Card>
+        </Link>
 
+        <Link
+          href="/reports?view=attendance&preset=this-week"
+          className="block rounded-lg transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
         <Card
           data-testid="stats-this-week"
-          className={cn("relative bg-card", weekCardBg)}
+          className={cn(
+            "relative bg-card transition-colors hover:border-primary/40",
+            weekCardBg
+          )}
         >
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -726,6 +741,7 @@ export default function DashboardView() {
             </p>
           </CardContent>
         </Card>
+        </Link>
 
         <Card data-testid="stats-absent-today" className="flex flex-col bg-card">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
@@ -746,15 +762,23 @@ export default function DashboardView() {
             <p className="mt-1 text-xs text-muted-foreground">
               Students marked absent
             </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-1 self-end px-2"
-              onClick={() => setIsAbsentModalOpen(true)}
-            >
-              View list
-              <ArrowRight />
-            </Button>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-2"
+                onClick={() => setIsAbsentModalOpen(true)}
+              >
+                View list
+                <ArrowRight />
+              </Button>
+              <Link
+                href="/reports?view=attendance&preset=today&status=absent"
+                className="text-xs text-muted-foreground hover:underline"
+              >
+                Open report
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -762,7 +786,7 @@ export default function DashboardView() {
       {/* Finance Overview (this month, server-computed) — links to Expenses
           and the Reports Financial tab for the full picture */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Link href="/reports" className="group">
+        <Link href="/reports?view=financial&preset=this-month" className="group">
           <StatsCard
             title="Income (This Month)"
             value={finance ? formatAFN(finance.netCashReceived) : "—"}
@@ -782,7 +806,7 @@ export default function DashboardView() {
             className="transition-colors hover:border-destructive/40"
           />
         </Link>
-        <Link href="/reports">
+        <Link href="/reports?view=financial&preset=this-month">
           <StatsCard
             title="Net Balance"
             value={finance ? formatAFN(finance.netBalance) : "—"}
@@ -795,7 +819,7 @@ export default function DashboardView() {
             description="Income minus expenses"
           />
         </Link>
-        <Link href="/reports">
+        <Link href="/reports?view=financial&preset=this-month">
           <StatsCard
             title="Outstanding Fees"
             value={finance ? formatAFN(finance.outstandingFees) : "—"}

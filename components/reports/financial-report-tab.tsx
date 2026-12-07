@@ -37,6 +37,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { exportToCSV, exportToExcel, exportToPDF } from "@/lib/report-export";
+import { readJson } from "@/lib/read-json";
 import type { FinancialSummary } from "@/lib/finance";
 import { formatAFN } from "@/lib/utils";
 import { toIsoDate, todayIsoDate } from "@/lib/dates";
@@ -120,9 +121,7 @@ export function FinancialReportTab() {
         `/api/financial-summary?from=${from}&to=${to}`,
         { cache: "no-store" }
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to fetch financial summary");
-      return data;
+      return readJson<FinancialSummary>(res);
     },
   });
 
@@ -178,7 +177,7 @@ export function FinancialReportTab() {
       {/* Range selector */}
       <Card>
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 mt-5">
             {PRESETS.map((option) => (
               <Button
                 key={option.value}
