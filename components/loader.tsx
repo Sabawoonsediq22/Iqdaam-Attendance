@@ -234,7 +234,7 @@ function DashboardSkeleton() {
       </div>
 
       {/* Needs attention card */}
-      <div className="rounded-xl border border-card-border bg-card">
+      <div className="rounded-xl border border-card-border bg-card py-6">
         <div className="px-4 sm:px-6 pb-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1 space-y-2">
@@ -251,7 +251,7 @@ function DashboardSkeleton() {
       </div>
 
       {/* Quick actions card */}
-      <div className="rounded-xl border border-card-border bg-card">
+      <div className="rounded-xl border border-card-border bg-card py-6">
         <div className="px-4 sm:px-6 pb-4">
           <div className="flex items-center gap-2">
             <SkeletonBlock className="h-5 w-5 shrink-0 rounded-md" />
@@ -380,17 +380,6 @@ function StudentsSkeleton() {
 function ClassesSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
-      {/* PageHeader */}
-      <div className="space-y-2">
-        <SkeletonBlock className="h-6 w-32 rounded-lg" />
-        <SkeletonBlock className="h-4 w-80 rounded-full" />
-        <SkeletonBlock className="h-9 w-32 rounded-lg" />
-      </div>
-
-      {/* AddClassFormContent placeholder */}
-      <div className="rounded-xl border border-card-border bg-card p-4">
-        <SkeletonBlock className="h-10 w-32 rounded-lg" />
-      </div>
 
       {/* Bulk delete bar (shown when classes selected) */}
       <div className="sticky top-0 z-30 rounded-lg border bg-background/95 backdrop-blur p-4">
@@ -406,24 +395,12 @@ function ClassesSkeleton() {
         </div>
       </div>
 
-      {/* ClassFilters */}
-      <div className="rounded-lg border bg-muted/30 p-3 sm:p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
-          <div className="flex flex-wrap items-center gap-2">
-            <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
-            <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
-            <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
-          </div>
-        </div>
-      </div>
-
       {/* Class cards grid */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 3 }).map((_, i) => (
           <div
             key={i}
-            className="relative rounded-xl border border-card-border bg-card"
+            className="relative rounded-xl border border-card-border bg-card py-6"
           >
             {/* Selection checkbox */}
             <SkeletonBlock className="absolute top-3 right-3 h-5 w-5 rounded-md" />
@@ -464,12 +441,6 @@ function ClassesSkeleton() {
 function ProgramsSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
-      {/* PageHeader */}
-      <div className="space-y-2">
-        <SkeletonBlock className="h-6 w-32 rounded-lg" />
-        <SkeletonBlock className="h-4 w-80 rounded-full" />
-        <SkeletonBlock className="h-9 w-32 rounded-lg" />
-      </div>
 
       {/* Card grid */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -499,20 +470,6 @@ function TeachersSkeleton({ rows }: { rows: number }) {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
       {/* PageHeader */}
-      <div className="space-y-2">
-        <SkeletonBlock className="h-6 w-32 rounded-lg" />
-        <SkeletonBlock className="h-4 w-80 rounded-full" />
-        <SkeletonBlock className="h-9 w-32 rounded-lg" />
-      </div>
-
-      {/* Toolbar: search + status filter + contract filter */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
-          <SkeletonBlock className="h-10 w-44 shrink-0 rounded-lg" />
-        </div>
-      </div>
 
       {/* Avatar tiles grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -547,19 +504,8 @@ function ExamsSkeleton() {
       {/* Summary cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
-          <SkeletonBlock key={i} className="h-24 rounded-xl" />
+          <SkeletonBlock key={i} className="h-36 rounded-xl" />
         ))}
-      </div>
-
-      {/* Toolbar: search + filters */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
-        <SkeletonBlock className="h-10 w-full rounded-lg sm:max-w-xs" />
-        <div className="flex flex-wrap items-center gap-2">
-          <SkeletonBlock className="h-10 w-44 shrink-0 rounded-lg" />
-          <SkeletonBlock className="h-10 w-40 shrink-0 rounded-lg" />
-          <SkeletonBlock className="h-10 w-36 shrink-0 rounded-lg" />
-          <SkeletonBlock className="h-10 w-52 shrink-0 rounded-lg" />
-        </div>
       </div>
 
       {/* Table rows: title + type + program + window + status */}
@@ -631,6 +577,22 @@ function ExamDetailSkeleton() {
         <SkeletonBlock className="h-8 w-20 rounded-md" />
         <SkeletonBlock className="h-8 w-16 rounded-md" />
         <SkeletonBlock className="h-8 w-20 rounded-md" />
+      </div>
+
+      {/* Exam setup: 2-column DetailRow grid inside a card */}
+      <div className="rounded-xl border border-card-border bg-card p-4 sm:p-6">
+        <SkeletonBlock className="h-4 w-40 rounded-lg" />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="flex items-start gap-3">
+              <SkeletonBlock className="mt-0.5 h-8 w-8 shrink-0 rounded-md bg-primary/10" />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <SkeletonBlock className="h-2.5 w-24 rounded-full" />
+                <SkeletonBlock className="h-3.5 w-32 max-w-full rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

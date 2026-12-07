@@ -125,7 +125,7 @@ export function ExamDetailClient() {
 
   if (isLoading) {
     return (
-      <div className="p-4 lg:p-6" data-testid="exam-detail-loading">
+      <div data-testid="exam-detail-loading">
         <Loader variant="skeleton" shape="exam-detail" className="max-w-none" />
       </div>
     );
