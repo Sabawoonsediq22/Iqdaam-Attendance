@@ -221,14 +221,6 @@ function DashboardSkeleton() {
               <SkeletonBlock className="h-6 w-52 rounded-lg" />
               <SkeletonBlock className="h-3.5 w-72 max-w-full rounded-full" />
             </div>
-            <div className="flex shrink-0 gap-2">
-              <SkeletonBlock className="h-9 w-40 rounded-lg" />
-              <SkeletonBlock className="h-9 w-36 rounded-lg" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-center gap-4">
-            <SkeletonBlock className="h-3 w-32 rounded-full" />
-            <SkeletonBlock className="h-7 w-20 rounded-lg" />
           </div>
         </div>
       </div>
@@ -241,7 +233,6 @@ function DashboardSkeleton() {
               <SkeletonBlock className="h-4 w-40 rounded-lg" />
               <SkeletonBlock className="h-3 w-48 max-w-full rounded-full" />
             </div>
-            <SkeletonBlock className="h-8 w-20 shrink-0 rounded-lg" />
           </div>
         </div>
         <div className="px-4 sm:px-6 space-y-2">
@@ -282,7 +273,7 @@ function DashboardSkeleton() {
       {/* Charts grid */}
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
         <SkeletonBlock className="h-72 rounded-xl" />
-        <SkeletonBlock className="h-64 rounded-xl" />
+        <SkeletonBlock className="h-72 rounded-xl" />
       </div>
     </div>
   );
@@ -736,7 +727,7 @@ function AttendanceSkeleton({ rows }: { rows: number }) {
 }
 
 /* Reports: mirrors the Attendance view (default) —
-   PageHeader + launcher cards + scheduled strip + filters card +
+   PageHeader + launcher cards + filters card +
    4 summary cards + status filter + records table */
 function ReportsSkeleton() {
   return (
@@ -767,18 +758,6 @@ function ReportsSkeleton() {
             </div>
           </div>
         ))}
-      </div>
-
-      {/* Inline scheduled-report strip */}
-      <div className="rounded-xl border border-card-border bg-card p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <SkeletonBlock className="h-3 w-24 rounded-full" />
-          <SkeletonBlock className="h-5 w-16 rounded-full" />
-          <SkeletonBlock className="h-5 w-20 rounded-full" />
-          <SkeletonBlock className="h-3 w-32 rounded-full" />
-          <SkeletonBlock className="h-5 w-20 rounded-lg" />
-          <SkeletonBlock className="h-5 w-20 rounded-lg" />
-        </div>
       </div>
 
       {/* Date range + class/student filters card */}

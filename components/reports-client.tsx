@@ -56,31 +56,23 @@ import {
   Check,
   ChevronDown,
   ChevronsUpDown,
-  Clock,
   Download,
   GraduationCap,
   Hash,
   Inbox,
   Loader2,
-  Mail,
   Percent,
-  Play,
   RefreshCw,
-  Square,
-  Trash2,
   UserCheck,
   UserX,
   Wallet,
   X,
 } from "lucide-react";
 import { Loader } from "@/components/loader";
-import { ResponsiveDialog } from "@/components/responsive-dialog";
-import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getStudentAvatarSrc, cn } from "@/lib/utils";
-import { format } from "date-fns";
 import {
   exportToCSV as exportToCSVUtil,
   exportToExcel as exportToExcelUtil,
@@ -152,18 +144,6 @@ interface ReportData {
     byClass: ChartData[];
     byStudent: ChartData[];
   };
-}
-
-interface ScheduledReport {
-  id: string;
-  type: "weekly" | "monthly";
-  reportType: "attendance" | "financial";
-  email: string;
-  classId?: string;
-  studentId?: string;
-  createdAt: string;
-  nextRun: string;
-  isActive: boolean;
 }
 
 interface Props {
@@ -386,113 +366,6 @@ export default function ReportsClient({ students, classes }: Props) {
       : "An error occurred"
     : null;
 
-  const scheduleQuery = useQuery<{ scheduledReports: ScheduledReport[] }>({
-    queryKey: ["/api/reports/schedule"],
-    queryFn: async () => {
-      const response = await fetch("/api/reports/schedule", {
-        cache: "no-store",
-      });
-      return readJson<{ scheduledReports: ScheduledReport[] }>(response);
-    },
-  });
-  const scheduledReports = scheduleQuery.data?.scheduledReports ?? [];
-
-  /* ------------------------------------------------------------------ */
-  /* Scheduling                                                         */
-  /* ------------------------------------------------------------------ */
-  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
-  const [scheduleEmail, setScheduleEmail] = useState("");
-  const [scheduleType, setScheduleType] = useState<"weekly" | "monthly">(
-    "weekly"
-  );
-  const [scheduleReportType, setScheduleReportType] = useState<
-    "attendance" | "financial"
-  >("attendance");
-  const [scheduling, setScheduling] = useState(false);
-
-  // Prefill the signed-in admin's address the first time the dialog opens.
-  useEffect(() => {
-    const email = (session?.user as ExtendedUser | undefined)?.email;
-    if (email) setScheduleEmail((current) => current || email);
-  }, [session]);
-
-  const openScheduleDialog = () => {
-    setScheduleReportType(view === "financial" ? "financial" : "attendance");
-    setScheduleDialogOpen(true);
-  };
-
-  const scheduleReport = async () => {
-    if (!scheduleEmail.trim()) {
-      toast.error("Enter an email address");
-      return;
-    }
-
-    setScheduling(true);
-    try {
-      const response = await fetch("/api/reports/schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          reportType: scheduleReportType,
-          type: scheduleType,
-          email: scheduleEmail.trim(),
-          classId:
-            scheduleReportType === "attendance" && selectedClass !== "all"
-              ? selectedClass
-              : undefined,
-          studentId:
-            scheduleReportType === "attendance" && selectedStudent !== "all"
-              ? selectedStudent
-              : undefined,
-        }),
-      });
-
-      await readJson(response);
-
-      toast.success("Report scheduled");
-      setScheduleDialogOpen(false);
-      setScheduleEmail("");
-      await scheduleQuery.refetch();
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Failed to schedule report"
-      );
-    } finally {
-      setScheduling(false);
-    }
-  };
-
-  const manageScheduledReport = async (
-    id: string,
-    action: "stop" | "resume" | "remove"
-  ) => {
-    try {
-      const response = await fetch(
-        `/api/reports/schedule?id=${id}`,
-        action === "remove"
-          ? { method: "DELETE" }
-          : {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action }),
-            }
-      );
-
-      await readJson(response);
-
-      toast.success(
-        action === "remove"
-          ? "Scheduled report removed"
-          : `Scheduled report ${action === "stop" ? "paused" : "resumed"}`
-      );
-      await scheduleQuery.refetch();
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : `Failed to ${action} schedule`
-      );
-    }
-  };
-
   /* ------------------------------------------------------------------ */
   /* Filters & drill-downs                                              */
   /* ------------------------------------------------------------------ */
@@ -577,7 +450,7 @@ export default function ReportsClient({ students, classes }: Props) {
   return (
     <div className="space-y-6">
       <PageHeader
-        description="Open the report you need, pick a range, and export or schedule it in one click."
+        description="Open the report you need, pick a range, and export it in one click."
         actions={
           <>
             {view === "attendance" && (
@@ -617,10 +490,6 @@ export default function ReportsClient({ students, classes }: Props) {
                 </DropdownMenu>
               </div>
             )}
-            <Button variant="outline" onClick={openScheduleDialog}>
-              <Clock />
-              Schedule
-            </Button>
             <Button
               variant="outline"
               size="icon"
@@ -680,76 +549,6 @@ export default function ReportsClient({ students, classes }: Props) {
           );
         })}
       </div>
-
-      {/* Inline scheduled-report strip — visible for every report type. */}
-      {scheduledReports.length > 0 && (
-        <Card>
-          <CardContent className="flex flex-wrap items-center gap-2 p-3">
-            <span className="mr-1 flex items-center gap-1.5 text-sm font-medium">
-              <Clock className="h-4 w-4 text-muted-foreground" />
-              Scheduled
-            </span>
-            {scheduledReports.map((schedule) => (
-              <div
-                key={schedule.id}
-                className="flex items-center gap-2 rounded-full border bg-card px-2.5 py-1 text-xs"
-              >
-                <Badge variant={schedule.isActive ? "success" : "secondary"}>
-                  {schedule.isActive ? "Active" : "Paused"}
-                </Badge>
-                <span className="font-medium capitalize">
-                  {schedule.reportType === "financial"
-                    ? "Financial"
-                    : "Attendance"}{" "}
-                  · {schedule.type}
-                </span>
-                <span
-                  className="hidden max-w-[160px] truncate text-muted-foreground sm:inline"
-                  title={schedule.email}
-                >
-                  {schedule.email}
-                </span>
-                <span className="hidden text-muted-foreground md:inline">
-                  {format(new Date(schedule.nextRun), "MMM d, h:mm a")}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 w-6 p-0"
-                  title={schedule.isActive ? "Pause" : "Resume"}
-                  aria-label={
-                    schedule.isActive
-                      ? "Pause scheduled report"
-                      : "Resume scheduled report"
-                  }
-                  onClick={() =>
-                    manageScheduledReport(
-                      schedule.id,
-                      schedule.isActive ? "stop" : "resume"
-                    )
-                  }
-                >
-                  {schedule.isActive ? (
-                    <Square className="h-3 w-3" />
-                  ) : (
-                    <Play className="h-3 w-3" />
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                  title="Remove"
-                  aria-label="Remove scheduled report"
-                  onClick={() => manageScheduledReport(schedule.id, "remove")}
-                >
-                  <Trash2 className="h-3 w-3" />
-                </Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       {view === "attendance" && (
         <>
@@ -1180,116 +979,6 @@ export default function ReportsClient({ students, classes }: Props) {
 
       {view === "financial" && <FinancialReportTab />}
       {view === "examinations" && <ExamReportTab />}
-
-      {/* Schedule dialog — one button, email prefilled. */}
-      <ResponsiveDialog
-        open={scheduleDialogOpen}
-        onOpenChange={setScheduleDialogOpen}
-        title={
-          <span className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
-            >
-              <Mail className="h-4 w-4" />
-            </span>
-            <span>Schedule email report</span>
-          </span>
-        }
-        description="Sent automatically. Pause or remove it any time from the Scheduled strip."
-        contentClassName="sm:max-w-md"
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => setScheduleDialogOpen(false)}
-              className="w-full sm:w-auto"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={scheduleReport}
-              disabled={scheduling || !scheduleEmail.trim()}
-              className="w-full sm:w-auto"
-            >
-              {scheduling && <Loader2 className="animate-spin" />}
-              {scheduling ? "Scheduling..." : "Schedule report"}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="schedule-report-type">Report</Label>
-            <Select
-              value={scheduleReportType}
-              onValueChange={(value) =>
-                setScheduleReportType(value as "attendance" | "financial")
-              }
-            >
-              <SelectTrigger id="schedule-report-type">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="attendance">Attendance summary</SelectItem>
-                <SelectItem value="financial">Financial summary</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>Cadence</Label>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={scheduleType === "weekly" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setScheduleType("weekly")}
-                className="flex-1"
-              >
-                Weekly
-              </Button>
-              <Button
-                type="button"
-                variant={scheduleType === "monthly" ? "default" : "outline"}
-                size="sm"
-                onClick={() => setScheduleType("monthly")}
-                className="flex-1"
-              >
-                Monthly
-              </Button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="schedule-email">Email address</Label>
-            <Input
-              id="schedule-email"
-              type="email"
-              placeholder="name@centre.com"
-              value={scheduleEmail}
-              onChange={(e) => setScheduleEmail(e.target.value)}
-            />
-          </div>
-
-          {scheduleReportType === "attendance" && activeFilterCount > 0 && (
-            <p className="rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-              Scope:{" "}
-              {selectedClass !== "all"
-                ? classes.find((c) => c.id === selectedClass)?.name
-                : "All classes"}
-              {selectedStudent !== "all" &&
-                ` · ${selectedStudentData?.name ?? "one student"}`}
-            </p>
-          )}
-
-          <p className="text-sm text-muted-foreground">
-            {scheduleType === "weekly"
-              ? "Weekly reports are sent every Sunday at 9 AM."
-              : "Monthly reports are sent on the 1st of each month at 9 AM."}
-          </p>
-        </div>
-      </ResponsiveDialog>
 
       <CollectPaymentDialog
         open={collectStudentId !== null}

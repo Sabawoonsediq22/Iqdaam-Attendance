@@ -100,9 +100,8 @@ interface BuildReportInput {
 }
 
 /**
- * Build the attendance report payload for a resolved date window. Shared by
- * GET /api/reports (interactive page) and the scheduled-report cron so both
- * paths always compute the same numbers.
+ * Build the attendance report payload for a resolved date window. Used by
+ * GET /api/reports (interactive page).
  */
 export async function buildAttendanceReport({
   type,

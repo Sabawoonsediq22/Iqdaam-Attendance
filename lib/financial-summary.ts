@@ -17,9 +17,8 @@ import {
  * Build the combined financial overview for a validated `YYYY-MM-DD` range.
  *
  * Shared by GET /api/financial-summary (the Reports "Financial" tab and the
- * dashboard finance cards) and the scheduled-report cron, so the emailed
- * numbers can never drift from the on-screen ones. Pure SQL aggregation — no
- * client-side money arithmetic.
+ * dashboard finance cards). Pure SQL aggregation — no client-side money
+ * arithmetic.
  *
  * Definitions (see the API route's header comment):
  * - netCashReceived = SIGNED SUM(receipts.amountPaid) (refunds are negative)

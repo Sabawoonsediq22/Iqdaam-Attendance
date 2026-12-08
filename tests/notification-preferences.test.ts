@@ -45,11 +45,11 @@ describe("notificationCategoryFor", () => {
   it("lets a template override the entity-derived category", () => {
     expect(
       notificationCategoryFor({
-        category: "reports",
+        category: "exams",
         entityType: "attendance",
         type: "success",
       })
-    ).toBe("reports");
+    ).toBe("exams");
   });
 
   it("maps entity types to the matching preference category", () => {

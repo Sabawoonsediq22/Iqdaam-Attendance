@@ -14,14 +14,6 @@ export async function GET(request: Request) {
     message: "Vercel Cron jobs are configured in vercel.json",
     jobs: [
       {
-        id: "report-scheduler",
-        name: "Scheduled Reports Processor",
-        path: "/api/cron/reports",
-        schedule: "0 9 * * *",
-        description:
-          "Checks and sends scheduled reports daily at 9 AM UTC (1:30 PM local time)",
-      },
-      {
         id: "daily-cleanup",
         name: "Daily Cleanup",
         path: "/api/cron/cleanup",

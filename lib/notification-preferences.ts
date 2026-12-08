@@ -17,7 +17,6 @@ export const NOTIFICATION_CATEGORIES = [
   "staff",
   "programs",
   "users",
-  "reports",
   "system",
 ] as const;
 
@@ -39,7 +38,6 @@ export const DEFAULT_NOTIFICATION_CATEGORIES: NotificationCategoryPreferences = 
   staff: true,
   programs: true,
   users: true,
-  reports: true,
   system: true,
 };
 
@@ -97,11 +95,6 @@ export const NOTIFICATION_CATEGORY_META: NotificationCategoryMeta[] = [
     description: "Sign-ups, approvals, role changes and account removal.",
   },
   {
-    id: "reports",
-    label: "Scheduled reports",
-    description: "Report schedules created, paused, resumed or removed.",
-  },
-  {
     id: "system",
     label: "System",
     description: "Connection, sync and other system messages.",
@@ -148,9 +141,9 @@ interface CategorySource {
  * The preference category for a notification event.
  *
  * `entityType` is the most precise signal, so it wins. `category` lets a
- * template override that (e.g. scheduled reports point at attendance records
- * for deep-linking but belong under "reports"). Plain status notifications
- * with no entity fall back to "system".
+ * template override that (e.g. an event points at a record for deep-linking
+ * but belongs under a different preference category). Plain status
+ * notifications with no entity fall back to "system".
  */
 export function notificationCategoryFor(
   event: CategorySource

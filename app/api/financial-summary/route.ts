@@ -12,7 +12,7 @@ import { isIsoDate, toIsoDate, todayIsoDate } from "@/lib/dates";
  * Combined financial overview (admin only) — the single aggregation
  * endpoint used by both the dashboard finance cards and the Reports
  * "Financial" tab (spec §5.7). The aggregation itself lives in
- * lib/financial-summary.ts so scheduled emails share the same numbers.
+ * lib/financial-summary.ts.
  *
  * Financial definitions (spec §6, decision R-10):
  * - netCashReceived = SIGNED SUM(receipts.amountPaid) — refund receipts are

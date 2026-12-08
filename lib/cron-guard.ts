@@ -7,8 +7,8 @@ import { hasRole } from "@/lib/guard";
  * Authentication for every /api/cron/* endpoint.
  *
  * These routes mutate data (delete old notifications, deactivate expired
- * teachers, rename classes, send scheduled reports) and were previously
- * reachable by anyone who guessed the URL. Two caller identities are
+ * teachers, rename classes) and were previously reachable by anyone who
+ * guessed the URL. Two caller identities are
  * accepted, both fail-closed:
  *
  *   1. **The scheduler.** Vercel sends `Authorization: Bearer <CRON_SECRET>`

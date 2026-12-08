@@ -465,55 +465,6 @@ export const notificationTemplates = {
     category: "system" as const,
   }),
 
-  scheduledReportCreated: (email: string, type: string, actorName: string) => ({
-    title: "Scheduled Report Created",
-    message: `**${actorName}** scheduled a ${type} report to be sent to ${email}.`,
-    type: "success" as const,
-    entityType: "attendance" as const,
-    category: "reports" as const,
-    actorName,
-    action: "scheduled",
-  }),
-
-  scheduledReportStopped: (email: string, type: string, actorName: string) => ({
-    title: "Scheduled Report Stopped",
-    message: `**${actorName}** stopped the ${type} report scheduled for ${email}.`,
-    type: "warning" as const,
-    entityType: "attendance" as const,
-    category: "reports" as const,
-    actorName,
-    action: "stopped",
-  }),
-
-  scheduledReportResumed: (email: string, type: string, actorName: string) => ({
-    title: "Scheduled Report Resumed",
-    message: `**${actorName}** resumed the ${type} report scheduled for ${email}.`,
-    type: "success" as const,
-    entityType: "attendance" as const,
-    category: "reports" as const,
-    actorName,
-    action: "resumed",
-  }),
-
-  scheduledReportRemoved: (email: string, type: string, actorName: string) => ({
-    title: "Scheduled Report Removed",
-    message: `**${actorName}** removed the ${type} report scheduled for ${email}.`,
-    type: "warning" as const,
-    entityType: "attendance" as const,
-    category: "reports" as const,
-    actorName,
-    action: "removed",
-  }),
-
-  scheduledReportFailed: (email: string, type: string, error: string) => ({
-    title: "Scheduled Report Failed",
-    message: `Failed to send ${type} report to ${email}. Error: ${error}`,
-    type: "error" as const,
-    entityType: "attendance" as const,
-    category: "reports" as const,
-    action: "failed",
-  }),
-
   feeAdded: (studentName: string, className: string, amount: string, actorName: string) => ({
     title: "Fee Added",
     message: `**${actorName}** added a fee of ${amount}؋ for student **${studentName}** in class **${className}**.`,
