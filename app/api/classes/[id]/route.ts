@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import { classes, programs, teachers, insertClassSchema } from "@/lib/schema";
+import { getPromotionSeries, validateSeriesEndDate } from "@/lib/class-promotions";
 import { eq, getTableColumns } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 
@@ -65,6 +66,18 @@ export async function PATCH(
         { error: result.error.issues[0]?.message ?? "Invalid class data" },
         { status: 400 }
       );
+    }
+
+    // A class in the promotion series is moved by the monthly cron, so it must
+    // be month-scoped with a recorded end date.
+    const endDateError = validateSeriesEndDate(
+      result.data.name,
+      result.data.endDate,
+      await getPromotionSeries()
+    );
+
+    if (endDateError) {
+      return NextResponse.json({ error: endDateError }, { status: 400 });
     }
 
     const existingClass = await db

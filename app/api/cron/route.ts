@@ -22,10 +22,11 @@ export async function GET(request: Request) {
       },
       {
         id: "class-completion-checker",
-        name: "Class Completion Checker",
+        name: "Class Promotion Checker",
         path: "/api/cron/classes",
         schedule: "0 0 * * *",
-        description: "Checks for completed classes daily at midnight",
+        description:
+          "Promotes classes up the configured series on the 1st of each month (checked daily at midnight)",
       },
     ],
   });

@@ -1,86 +1,75 @@
 import { db } from "@/lib/db";
 import { classes } from "@/lib/schema";
 import { eq } from "drizzle-orm";
-import { getNextAcademicClassName, isAcademicClass, isLastAcademicClass } from "./class-names";
+import {
+  getPromotionSeries,
+  planPromotions,
+  type PlannedPromotion,
+} from "./class-promotions";
 
-/**
- * Check if today is the first day of the month
- */
+/** Check if today is the first day of the month. */
 function isFirstDayOfMonth(): boolean {
   const today = new Date();
   return today.getDate() === 1;
 }
 
+export interface PromotionRunResult {
+  /** Empty on every day except the 1st, or when nothing qualified. */
+  promoted: PlannedPromotion[];
+}
+
 /**
- * Automatically rename classes to the next level in the academic sequence.
- * This runs on the 1st of each month.
- * - Step 1 -> Step 2, Step 2 -> Step 3, Step 3 -> Step 4, Step 4 -> Ladder 1
- * - Ladder 1 -> Ladder 2, ..., Ladder 4 -> Focus 1
- * - Focus 1 -> Focus 2, ..., Focus 4 -> Top 1
- * - Top 1 -> Top 2, Top 2 -> Top 3, Top 3 -> Master
- * - Master stays as Master (final level)
- * - Skill classes (Computer, Math, Dictation) remain unchanged
+ * Automatically rename classes to the next level in the configured promotion
+ * series. This runs on the 1st of each month.
+ *
+ * The series is set up and edited by admins (Classes → Promotion series) and
+ * stored in `class_promotion_steps`. When no series is configured nothing is
+ * promoted. Classes whose names are not in the series — skill classes such as
+ * Computer/Math/Dictation, or custom class names — are left unchanged.
  */
-export async function renameClassesForNewMonth() {
-  // Only run on the first day of the month
+export async function renameClassesForNewMonth(): Promise<PromotionRunResult> {
+  // Only run on the first day of the month.
   if (!isFirstDayOfMonth()) {
     console.log("Not the first day of the month, skipping class renaming");
-    return;
+    return { promoted: [] };
   }
 
   console.log("Running monthly class renaming...");
 
   try {
-    // Get all academic classes that are not the final level (Master)
-    const classesToUpgrade = await db
-      .select()
-      .from(classes);
+    const series = await getPromotionSeries();
 
-    // Filter for academic classes that can be upgraded
-    // Must meet both conditions: is academic class AND not the final level AND has been running for at least 1 month
-    const today = new Date();
-    const upgradeableClasses = classesToUpgrade.filter((cls) => {
-      if (!isAcademicClass(cls.name) || isLastAcademicClass(cls.name)) {
-        return false;
-      }
-      
-      // Check if at least 1 month has passed since class start date
-      if (!cls.startDate) {
-        return false;
-      }
-      const startDate = new Date(cls.startDate);
-      const monthsSinceStart = (today.getFullYear() - startDate.getFullYear()) * 12 + today.getMonth() - startDate.getMonth();
-      return monthsSinceStart >= 1;
-    });
+    const existingClasses = await db.select().from(classes);
 
-    if (upgradeableClasses.length === 0) {
+    const promotions = planPromotions(existingClasses, series);
+
+    if (promotions.length === 0) {
       console.log("No classes to upgrade this month");
-      return;
+      return { promoted: [] };
     }
 
-    console.log(`Found ${upgradeableClasses.length} classes to upgrade`);
+    console.log(`Found ${promotions.length} classes to upgrade`);
 
-    // Use a transaction to ensure atomicity - all or nothing
+    // Compute the whole plan before writing, then apply it atomically so a
+    // failure cannot leave half the classes on their new names.
     await db.transaction(async (tx) => {
-      for (const cls of upgradeableClasses) {
-        const nextClassName = getNextAcademicClassName(cls.name);
-        
-        if (nextClassName) {
-          await tx
-            .update(classes)
-            .set({ name: nextClassName })
-            .where(eq(classes.id, cls.id));
+      for (const promotion of promotions) {
+        await tx
+          .update(classes)
+          .set({ name: promotion.to })
+          .where(eq(classes.id, promotion.id));
 
-          console.log(`Renamed class "${cls.name}" to "${nextClassName}"`);
-        }
+        console.log(
+          `Renamed class "${promotion.from}" to "${promotion.to}"`
+        );
       }
     });
 
-    console.log(`Successfully upgraded ${upgradeableClasses.length} classes`);
+    console.log(`Successfully upgraded ${promotions.length} classes`);
+
+    return { promoted: promotions };
   } catch (error) {
     console.error("Error renaming classes:", error);
     throw error;
   }
 }
-
-

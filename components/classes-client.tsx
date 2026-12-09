@@ -55,12 +55,14 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertClassSchema } from "@/lib/schema";
 import type { InsertClass } from "@/lib/schema";
 import { ClassNameField } from "@/components/class-name-field";
 import { ProgramSelectField } from "@/components/program-select-field";
 import { TeacherSelectField } from "@/components/teacher-select-field";
 import { usePrograms, type ProgramWithCount } from "@/hooks/use-programs";
+import { useClassPromotions } from "@/hooks/use-class-promotions";
+import { buildClassFormSchema } from "@/lib/class-form-schema";
+import { isInPromotionSeries } from "@/lib/class-promotion-rules";
 import { parseISO, isWithinInterval, startOfMonth, endOfMonth } from "date-fns";
 import { ClassFilters, AddClassFormContent } from "./filters";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,6 +72,7 @@ import { formatTimeRange } from "@/lib/time";
 import AddStudentModal from "./AddStudentModal";
 import DeleteConfirmationModal from "./DeleteConfirmationModal";
 import EnrollStudentModal from "./EnrollStudentModal";
+import { PromotionSeriesDialog } from "./promotion-series-dialog";
 import { Loader } from "./loader";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -616,8 +619,15 @@ function EditClassModal({
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
 
+  const { data: promotionSeries } = useClassPromotions();
+  const series = useMemo(
+    () => promotionSeries?.steps ?? [],
+    [promotionSeries]
+  );
+  const formSchema = useMemo(() => buildClassFormSchema(series), [series]);
+
   const form = useForm<InsertClass>({
-    resolver: zodResolver(insertClassSchema),
+    resolver: zodResolver(formSchema),
     defaultValues: {
       name: cls.name,
       // Picked from the teacher roster (every class is linked to a record).
@@ -632,6 +642,13 @@ function EditClassModal({
       programId: cls.programId,
     },
   });
+
+  // Classes in the promotion series are month-scoped, so their end date is
+  // required — including when a class is renamed into the series.
+  const endDateRequired = isInPromotionSeries(
+    form.watch("name") ?? "",
+    series
+  );
 
   const onSubmit = async (data: InsertClass) => {
     setIsSubmitting(true);
@@ -755,7 +772,9 @@ function EditClassModal({
                 name="endDate"
                 render={({ field }) => (
                   <FormItem className="flex-1">
-                    <FormLabel>End Date (Optional)</FormLabel>
+                    <FormLabel>
+                      End Date {endDateRequired ? "*" : "(Optional)"}
+                    </FormLabel>
                     <FormControl>
                       <Input
                         type="date"
@@ -763,6 +782,11 @@ function EditClassModal({
                         value={field.value || ""}
                       />
                     </FormControl>
+                    {endDateRequired && (
+                      <p className="text-xs text-muted-foreground">
+                        Required for classes in the promotion series.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -1172,6 +1196,8 @@ interface ClassesClientProps {
 export default function ClassesClient({ initialSearch = "" }: ClassesClientProps) {
   const router = useRouter();
   const { data: session } = useSession();
+  const isAdmin =
+    (session?.user as ExtendedUser | undefined)?.role === "admin";
 
   // Redirect teachers to attendance page
   useEffect(() => {
@@ -1372,10 +1398,17 @@ export default function ClassesClient({ initialSearch = "" }: ClassesClientProps
       <PageHeader
         description="Create and manage your classes, schedules, and rosters"
         actions={
-          <Button variant="default" className="w-full" onClick={() => setAddClassOpen(true)}>
-            <Plus />
-            New Class
-          </Button>
+          <>
+            {isAdmin && <PromotionSeriesDialog />}
+            <Button
+              variant="default"
+              className="w-full sm:w-auto"
+              onClick={() => setAddClassOpen(true)}
+            >
+              <Plus />
+              New Class
+            </Button>
+          </>
         }
       />
       <AddClassFormContent

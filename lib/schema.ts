@@ -138,6 +138,38 @@ export const classes = pgTable(
   })
 );
 
+// ── Class promotion series ─────────────────────────────────────────────────
+// Ordered list of class names the monthly cron advances through (the
+// "Step 1 → Step 2 → …" series). Admins set it up and edit it from the
+// Classes page; when the table is empty nothing is promoted until they do.
+export const classPromotionSteps = pgTable(
+  "class_promotion_steps",
+  {
+    id: varchar("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    createdAt: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => ({
+    positionIdx: uniqueIndex("class_promotion_steps_position_idx").on(
+      table.position
+    ),
+    // A name may only appear once in a series; case-insensitive like the
+    // program and expense-category indexes.
+    nameLowerIdx: uniqueIndex("class_promotion_steps_name_lower_idx").on(
+      sql`lower(${table.name})`
+    ),
+    positionCheck: check(
+      "class_promotion_steps_position_check",
+      sql`${table.position} >= 0`
+    ),
+  })
+);
+
 // Relationships: Many-to-many with classes via studentClasses, one-to-many with attendance
 export const students = pgTable("students", {
   id: varchar("id")
@@ -1137,7 +1169,7 @@ export function normalizeTeacherBody(body: Record<string, unknown>) {
 
 export const insertClassSchema = createInsertSchema(classes, {
   // Class names are free text (e.g. "English Level 1", "Networking"); the
-  // academic series list is only offered as suggestions in the UI.
+  // admin-configured promotion series is only offered as suggestions in the UI.
   name: (schema) =>
     schema
       .trim()
@@ -1187,6 +1219,30 @@ export const insertClassSchema = createInsertSchema(classes, {
       });
     }
   });
+
+/**
+ * PUT /api/class-promotions body. The whole series is replaced in one go:
+ * order is significant, names must be non-empty and unique (case-insensitive),
+ * and a series needs at least one step so the cron always has a target.
+ */
+export const classPromotionSeriesSchema = z.object({
+  steps: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "Class name is required")
+        .max(100, "Class name must be 100 characters or fewer")
+    )
+    .min(1, "Add at least one class to the series")
+    .max(50, "A series can have at most 50 classes")
+    .refine(
+      (steps) =>
+        steps.every((step) => typeof step === "string") &&
+        new Set(steps.map((step) => step.toLowerCase())).size === steps.length,
+      { message: "Each class name must appear only once" }
+    ),
+});
 
 export const insertStudentSchema = createInsertSchema(students, {
   name: (schema) => schema.min(1, "Name is required"),
@@ -1613,6 +1669,11 @@ export type Class = typeof classes.$inferSelect;
  * renders a class name/teacher pair must ask for this shape.
  */
 export type ClassWithTeacher = Class & { teacher: string };
+
+export type ClassPromotionStep = typeof classPromotionSteps.$inferSelect;
+export type ClassPromotionSeriesInput = z.infer<
+  typeof classPromotionSeriesSchema
+>;
 
 export type InsertStudent = z.infer<typeof insertStudentSchema>;
 export type Student = typeof students.$inferSelect;

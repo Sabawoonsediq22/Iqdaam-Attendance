@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "./search-input";
 import { HourFilter } from "./hour-filter";
@@ -21,7 +21,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertClassSchema } from "@/lib/schema";
 import { toast } from "sonner";
 import type { InsertClass } from "@/lib/schema";
 import { BookOpen, Loader2, Paintbrush } from "lucide-react";
@@ -31,6 +30,9 @@ import { ClassTimeFields } from "@/components/class-time-fields";
 import { ClassNameField } from "@/components/class-name-field";
 import { ProgramSelectField } from "@/components/program-select-field";
 import { TeacherSelectField } from "@/components/teacher-select-field";
+import { useClassPromotions } from "@/hooks/use-class-promotions";
+import { buildClassFormSchema } from "@/lib/class-form-schema";
+import { isInPromotionSeries } from "@/lib/class-promotion-rules";
 import { ProgramFilter } from "./program-filter";
 
 // Types for filtering
@@ -59,8 +61,15 @@ export function AddClassFormContent({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const queryClient = useQueryClient();
 
+  const { data: promotionSeries } = useClassPromotions();
+  const series = useMemo(
+    () => promotionSeries?.steps ?? [],
+    [promotionSeries]
+  );
+  const formSchema = useMemo(() => buildClassFormSchema(series), [series]);
+
   const form = useForm<InsertClass>({
-    resolver: zodResolver(insertClassSchema),
+    resolver: zodResolver(formSchema),
     defaultValues: {
       name: "",
       // Picked from the teacher roster; the display name is derived
@@ -75,6 +84,13 @@ export function AddClassFormContent({
       programId: undefined,
     },
   });
+
+  // Classes in the promotion series are month-scoped, so their end date is
+  // required. The rule only applies while the typed name matches a step.
+  const endDateRequired = isInPromotionSeries(
+    form.watch("name") ?? "",
+    series
+  );
 
   const onSubmit = async (data: InsertClass) => {
     // Every new class must belong to a program — this is the whole point
@@ -182,7 +198,9 @@ export function AddClassFormContent({
                   name="endDate"
                   render={({ field }) => (
                     <FormItem className="flex-1">
-                      <FormLabel>End Date (Optional)</FormLabel>
+                      <FormLabel>
+                        End Date {endDateRequired ? "*" : "(Optional)"}
+                      </FormLabel>
                       <FormControl>
                         <Input
                           type="date"
@@ -190,6 +208,11 @@ export function AddClassFormContent({
                           value={field.value || ""}
                         />
                       </FormControl>
+                      {endDateRequired && (
+                        <p className="text-xs text-muted-foreground">
+                          Required for classes in the promotion series.
+                        </p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
