@@ -8,6 +8,10 @@ import {
   bulkAddExamParticipants,
   ExamServiceError,
 } from "@/lib/exams/service";
+import { db } from "@/lib/db";
+import { exams } from "@/lib/schema";
+import { eq } from "drizzle-orm";
+import { sendStudentPushes } from "@/lib/push-notifications";
 
 /**
  * POST /api/exams/[id]/participants/bulk
@@ -46,7 +50,30 @@ export async function POST(
       );
     }
 
-    const counts = await bulkAddExamParticipants(id, result.data);
+    const { addedStudentIds, ...counts } = await bulkAddExamParticipants(
+      id,
+      result.data
+    );
+
+    if (addedStudentIds.length > 0) {
+      const [exam] = await db
+        .select({ id: exams.id, title: exams.title })
+        .from(exams)
+        .where(eq(exams.id, id))
+        .limit(1);
+
+      if (exam) {
+        await sendStudentPushes(
+          addedStudentIds.map((studentId) => ({
+            studentId,
+            title: "Exam enrollment",
+            body: `You were added to ${exam.title}.`,
+            target: "exams" as const,
+            targetId: exam.id,
+          }))
+        );
+      }
+    }
 
     return NextResponse.json(counts);
   } catch (error) {

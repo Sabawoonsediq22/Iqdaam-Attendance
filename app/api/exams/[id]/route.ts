@@ -27,6 +27,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 import { autoAdvanceExamStatus } from "@/lib/exams/service";
 
 const creator = alias(users, "exam_creator");
@@ -201,6 +202,23 @@ export async function PATCH(
       } catch (error) {
         console.error("Failed to create notification for exam cancellation:", error);
       }
+
+      const participants = await db
+        .select({ studentId: examParticipants.studentId })
+        .from(examParticipants)
+        .where(eq(examParticipants.examId, cancelled.id));
+
+      await sendStudentPushes(
+        participants.map((row) => ({
+          studentId: row.studentId,
+          title: "Exam cancelled",
+          body: `${cancelled.title} was cancelled.${
+            parsed.data.reason ? ` Reason: ${parsed.data.reason}` : ""
+          }`,
+          target: "exams" as const,
+          targetId: cancelled.id,
+        }))
+      );
 
       return NextResponse.json(cancelled);
     }
@@ -395,6 +413,21 @@ export async function PATCH(
     } catch (error) {
       console.error("Failed to create notification for exam update:", error);
     }
+
+    const participants = await db
+      .select({ studentId: examParticipants.studentId })
+      .from(examParticipants)
+      .where(eq(examParticipants.examId, updated.id));
+
+    await sendStudentPushes(
+      participants.map((row) => ({
+        studentId: row.studentId,
+        title: "Exam updated",
+        body: `${updated.title} details were updated. Open Attendly to review the changes.`,
+        target: "exams" as const,
+        targetId: updated.id,
+      }))
+    );
 
     return NextResponse.json(updated);
   } catch (error) {

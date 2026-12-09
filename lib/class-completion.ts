@@ -1,11 +1,12 @@
 import { db } from "@/lib/db";
-import { classes } from "@/lib/schema";
-import { eq } from "drizzle-orm";
+import { classes, studentClasses } from "@/lib/schema";
+import { eq, inArray } from "drizzle-orm";
 import {
   getPromotionSeries,
   planPromotions,
   type PlannedPromotion,
 } from "./class-promotions";
+import { sendStudentPushes } from "./push-notifications";
 
 /** Check if today is the first day of the month. */
 function isFirstDayOfMonth(): boolean {
@@ -66,6 +67,31 @@ export async function renameClassesForNewMonth(): Promise<PromotionRunResult> {
     });
 
     console.log(`Successfully upgraded ${promotions.length} classes`);
+
+    const enrollments = await db
+      .select({ studentId: studentClasses.studentId, classId: studentClasses.classId })
+      .from(studentClasses)
+      .where(
+        inArray(
+          studentClasses.classId,
+          promotions.map((promotion) => promotion.id)
+        )
+      );
+    const promotedNameById = new Map(
+      promotions.map((promotion) => [promotion.id, promotion.to])
+    );
+
+    await sendStudentPushes(
+      enrollments.map((row) => ({
+        studentId: row.studentId,
+        title: "Class promoted",
+        body: `Your class is now ${
+          promotedNameById.get(row.classId) ?? "updated"
+        }.`,
+        target: "enrollment" as const,
+        targetId: row.classId,
+      }))
+    );
 
     return { promoted: promotions };
   } catch (error) {

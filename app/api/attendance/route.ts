@@ -14,7 +14,7 @@ import {
 } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import { sendStudentPush } from "@/lib/push-notifications";
+import { sendStudentPush, sendStudentPushes } from "@/lib/push-notifications";
 
 export async function GET(request: NextRequest) {
   try {
@@ -217,6 +217,20 @@ export async function PUT(request: NextRequest) {
         error
       );
     }
+
+    // One push per student in the batch (deduped, last mark wins).
+    const statusByStudent = new Map<string, string>();
+    for (const record of validatedRecords) {
+      statusByStudent.set(record.studentId, record.status);
+    }
+    await sendStudentPushes(
+      [...statusByStudent].map(([studentId, status]) => ({
+        studentId,
+        title: isFirstTime ? "Attendance recorded" : "Attendance updated",
+        body: `You were marked ${status} for ${date} in ${className}.`,
+        target: "attendance" as const,
+      }))
+    );
 
     return NextResponse.json(created, { status: 200 });
   } catch {

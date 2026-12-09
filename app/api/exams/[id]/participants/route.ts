@@ -12,6 +12,7 @@ import {
 } from "@/lib/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { isUniqueViolation } from "@/lib/pg-errors";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 /**
  * GET /api/exams/[id]/participants
@@ -112,7 +113,7 @@ export async function POST(
     const { id } = await params;
 
     const [exam] = await db
-      .select({ id: exams.id, status: exams.status })
+      .select({ id: exams.id, status: exams.status, title: exams.title })
       .from(exams)
       .where(eq(exams.id, id));
 
@@ -188,6 +189,14 @@ export async function POST(
         note: note || null,
       })
       .returning();
+
+    await sendStudentPush({
+      studentId,
+      title: "Exam enrollment",
+      body: `You were added to ${exam.title}.`,
+      target: "exams",
+      targetId: exam.id,
+    });
 
     return NextResponse.json(inserted[0], { status: 201 });
   } catch (error) {

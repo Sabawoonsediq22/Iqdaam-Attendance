@@ -7,6 +7,7 @@ import { updateFeeSchema } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
 import { createReceiptRecord } from "@/lib/receipts";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 export async function GET(
   request: NextRequest,
@@ -179,6 +180,15 @@ export async function PUT(
       });
     }
 
+    await sendStudentPush({
+      studentId: currentFee[0].studentId,
+      title: "Fee updated",
+      body: feeDetails[0]
+        ? `Your fee for ${feeDetails[0].className} was updated. Outstanding balance: ${calculatedFeeUnpaid.toFixed(2)}.`
+        : `Your fee record was updated. Outstanding balance: ${calculatedFeeUnpaid.toFixed(2)}.`,
+      target: "fees",
+    });
+
     return NextResponse.json({ ...updated, receipt });
   } catch (error) {
     console.error("Update fee error:", error);
@@ -208,6 +218,13 @@ export async function DELETE(
     if (deletedFee.length === 0) {
       return NextResponse.json({ error: "Fee not found" }, { status: 404 });
     }
+
+    await sendStudentPush({
+      studentId: deletedFee[0].studentId,
+      title: "Fee record removed",
+      body: "A fee record was removed from your account. Open Attendly to review your fees.",
+      target: "fees",
+    });
 
     return NextResponse.json({ message: "Fee deleted successfully" });
   } catch (error) {

@@ -21,6 +21,7 @@ import {
   validateSessionPlacement,
 } from "@/lib/exams/service";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -100,6 +101,26 @@ export async function PATCH(
 
         return row;
       });
+
+      const participants = await db
+        .select({ studentId: examParticipants.studentId })
+        .from(examParticipants)
+        .where(
+          and(
+            eq(examParticipants.examId, id),
+            eq(examParticipants.status, "included")
+          )
+        );
+
+      await sendStudentPushes(
+        participants.map((row) => ({
+          studentId: row.studentId,
+          title: "Exam session cancelled",
+          body: `A session for ${exam.title} was cancelled.`,
+          target: "exams" as const,
+          targetId: id,
+        }))
+      );
 
       return NextResponse.json(cancelled);
     }
@@ -311,6 +332,26 @@ export async function PATCH(
       .leftJoin(teachers, eq(examSessions.invigilatorId, teachers.id))
       .where(eq(examSessions.id, sessionId));
 
+    const participants = await db
+      .select({ studentId: examParticipants.studentId })
+      .from(examParticipants)
+      .where(
+        and(
+          eq(examParticipants.examId, id),
+          eq(examParticipants.status, "included")
+        )
+      );
+
+    await sendStudentPushes(
+      participants.map((row) => ({
+        studentId: row.studentId,
+        title: "Exam timetable updated",
+        body: `The timetable for ${exam.title} was updated. Open Attendly to review it.`,
+        target: "exams" as const,
+        targetId: id,
+      }))
+    );
+
     return NextResponse.json(joined ?? updated);
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -377,6 +418,26 @@ export async function DELETE(
     }
 
     await db.delete(examSessions).where(eq(examSessions.id, sessionId));
+
+    const participants = await db
+      .select({ studentId: examParticipants.studentId })
+      .from(examParticipants)
+      .where(
+        and(
+          eq(examParticipants.examId, id),
+          eq(examParticipants.status, "included")
+        )
+      );
+
+    await sendStudentPushes(
+      participants.map((row) => ({
+        studentId: row.studentId,
+        title: "Exam timetable updated",
+        body: "A session was removed from an exam timetable. Open Attendly to review it.",
+        target: "exams" as const,
+        targetId: id,
+      }))
+    );
 
     return new Response(null, { status: 204 });
   } catch (error) {

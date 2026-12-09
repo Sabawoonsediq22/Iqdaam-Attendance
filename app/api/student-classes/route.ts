@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { studentClasses, students, classes, fees } from "@/lib/schema";
 import type { StudentClass } from "@/lib/schema";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush, sendStudentPushes } from "@/lib/push-notifications";
 import { uniqueViolationConstraint } from "@/lib/pg-errors";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -215,6 +216,18 @@ export async function POST(request: NextRequest) {
       console.error("Failed to create enrollment notification:", error);
     }
 
+    if (enrolled.length > 0) {
+      await sendStudentPushes(
+        enrolled.map((row) => ({
+          studentId: row.studentId,
+          title: "Enrollment update",
+          body: `You are now enrolled in ${cls[0].name}. Open Attendly to view the class.`,
+          target: "enrollment" as const,
+          targetId: cls[0].id,
+        }))
+      );
+    }
+
     // Single-student requests keep their original answers, so older callers
     // and their error copy behave exactly as before.
     if (enrolled.length === 0 && isSingle && skipped.length === 1) {
@@ -312,6 +325,14 @@ export async function DELETE(request: NextRequest) {
       } catch (error) {
         console.error("Failed to create unenrollment notification:", error);
       }
+
+      await sendStudentPush({
+        studentId: result.data.studentId,
+        title: "Enrollment update",
+        body: `You were unenrolled from ${cls[0].name}.`,
+        target: "enrollment",
+        targetId: result.data.classId,
+      });
     }
 
     return NextResponse.json({ success: true });

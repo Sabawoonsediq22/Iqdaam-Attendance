@@ -7,6 +7,7 @@ import {
   ExamServiceError,
 } from "@/lib/exams/service";
 import type { CorrectionEntryInput } from "@/lib/exams/service";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 /**
  * POST /api/exams/[id]/results/[studentId]/correct
@@ -68,6 +69,15 @@ export async function POST(
         { reason: parsed.data.reason, entries },
         session.user.id
       );
+
+      await sendStudentPush({
+        studentId,
+        title: "Exam result corrected",
+        body: "Your exam result was updated. Open Attendly to review it.",
+        target: "result",
+        targetId: id,
+      });
+
       return NextResponse.json(result);
     } catch (error) {
       if (error instanceof ExamServiceError) {

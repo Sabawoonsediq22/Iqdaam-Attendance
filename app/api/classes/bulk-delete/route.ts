@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
-import { classes } from "@/lib/schema";
-import { inArray } from "drizzle-orm";
+import { classes, studentClasses } from "@/lib/schema";
+import { eq, inArray } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 
 export async function DELETE(request: NextRequest) {
   try {
@@ -37,6 +38,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     // Delete the classes
+    const enrollments = await db
+      .select({ studentId: studentClasses.studentId, className: classes.name })
+      .from(studentClasses)
+      .innerJoin(classes, eq(studentClasses.classId, classes.id))
+      .where(inArray(studentClasses.classId, ids));
+
     await db.delete(classes).where(inArray(classes.id, ids));
 
     // One summary notification for the whole batch — a bulk delete must not
@@ -51,6 +58,15 @@ export async function DELETE(request: NextRequest) {
     } catch (error) {
       console.error("Failed to create notification for bulk deletion:", error);
     }
+
+    await sendStudentPushes(
+      enrollments.map((row) => ({
+        studentId: row.studentId,
+        title: "Class removed",
+        body: `${row.className} was removed. Open Attendly for details.`,
+        target: "enrollment" as const,
+      }))
+    );
 
     return NextResponse.json({
       message: `Successfully deleted ${classesToDelete.length} class${classesToDelete.length > 1 ? "es" : ""}`,

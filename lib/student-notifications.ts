@@ -8,13 +8,15 @@ import {
   exams,
   examTypes,
   fees,
+  studentClasses,
 } from "@/lib/schema";
 
 export type StudentNotificationTarget =
   | "fees"
   | "exams"
   | "result"
-  | "attendance";
+  | "attendance"
+  | "enrollment";
 
 export type StudentNotificationType = "info" | "success" | "warning";
 
@@ -72,7 +74,8 @@ export async function getStudentNotifications(
   const thirtyDaysAgo = dateFromNow(-30);
   const recentCutoff = Date.now() - 30 * DAY_MS;
 
-  const [feeRows, resultRows, examRows, attendanceRows] = await Promise.all([
+  const [feeRows, resultRows, examRows, attendanceRows, enrollmentRows] =
+    await Promise.all([
     db
       .select({
         id: fees.id,
@@ -131,6 +134,17 @@ export async function getStudentNotifications(
           gte(attendance.date, thirtyDaysAgo)
         )
       ),
+    db
+      .select({
+        classId: studentClasses.classId,
+        className: classes.name,
+        enrolledAt: studentClasses.enrolledAt,
+      })
+      .from(studentClasses)
+      .innerJoin(classes, eq(studentClasses.classId, classes.id))
+      .where(eq(studentClasses.studentId, studentId))
+      .orderBy(desc(studentClasses.enrolledAt))
+      .limit(3),
   ]);
 
   const notifications: StudentNotification[] = [];
@@ -182,6 +196,19 @@ export async function getStudentNotifications(
       createdAt: `${row.startDate}T00:00:00.000Z`,
       target: "exams",
       targetId: null,
+    });
+  }
+
+  for (const row of enrollmentRows) {
+    if (row.enrolledAt.getTime() < recentCutoff) continue;
+    notifications.push({
+      id: `enrollment:${row.classId}`,
+      title: "Enrolled in a class",
+      body: `You are enrolled in ${row.className}.`,
+      type: "info",
+      createdAt: row.enrolledAt.toISOString(),
+      target: "enrollment",
+      targetId: row.classId,
     });
   }
 

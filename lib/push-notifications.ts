@@ -1,25 +1,34 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { studentPushTokens } from "@/lib/schema";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const BATCH_SIZE = 100;
+/** Must match the channel the mobile app creates (and the app config default). */
+const CHANNEL_ID = "default";
 
 export type PushTarget =
   | "notifications"
   | "fees"
   | "exams"
   | "result"
-  | "attendance";
+  | "attendance"
+  | "enrollment"
+  | "profile";
 
-type StudentPushMessage = {
+export interface StudentPushMessage {
   studentId: string;
   title: string;
   body: string;
   target: PushTarget;
   targetId?: string;
+}
+
+type ExpoPushTicket = {
+  status?: "ok" | "error";
+  details?: { error?: string };
 };
 
 /** Upserts a device token; the token itself identifies the registration. */
@@ -44,39 +53,115 @@ export async function removeStudentPushTokens(studentId: string): Promise<void> 
 }
 
 /**
+ * Drops tokens Expo reported as dead (uninstalled app, invalid token) so we
+ * stop paying for them on every future event.
+ */
+async function pruneInvalidTokens(
+  tokens: string[],
+  tickets: ExpoPushTicket[]
+): Promise<void> {
+  const invalid = new Set<string>();
+
+  tickets.forEach((ticket, index) => {
+    const token = tokens[index];
+    if (!token) return;
+    if (
+      ticket.status === "error" &&
+      ticket.details?.error === "DeviceNotRegistered"
+    ) {
+      invalid.add(token);
+    }
+  });
+
+  if (invalid.size === 0) return;
+
+  await db
+    .delete(studentPushTokens)
+    .where(inArray(studentPushTokens.token, [...invalid]))
+    .catch(() => undefined);
+}
+
+/**
  * Best-effort delivery via Expo's push service. Failures never break the
  * mutation that triggered the notification and tokens are never logged.
+ *
+ * Batches the token lookup and payloads so bulk operations (attendance for a
+ * whole class, a batch enrollment, publishing results) stay cheap.
  */
-export async function sendStudentPush(message: StudentPushMessage): Promise<void> {
+export async function sendStudentPushes(
+  messages: StudentPushMessage[]
+): Promise<void> {
+  if (messages.length === 0) return;
+
   try {
+    const studentIds = [...new Set(messages.map((item) => item.studentId))];
     const rows = await db
-      .select({ token: studentPushTokens.token })
+      .select({
+        studentId: studentPushTokens.studentId,
+        token: studentPushTokens.token,
+      })
       .from(studentPushTokens)
-      .where(eq(studentPushTokens.studentId, message.studentId));
+      .where(inArray(studentPushTokens.studentId, studentIds));
 
     if (rows.length === 0) return;
 
-    const payloads = rows.map(({ token }) => ({
-      to: token,
-      title: message.title,
-      body: message.body,
-      sound: "default",
-      priority: "high" as const,
-      data: {
-        target: message.target,
-        ...(message.targetId ? { targetId: message.targetId } : {}),
-      },
-    }));
+    const tokensByStudent = new Map<string, string[]>();
+    for (const row of rows) {
+      const tokens = tokensByStudent.get(row.studentId) ?? [];
+      tokens.push(row.token);
+      tokensByStudent.set(row.studentId, tokens);
+    }
+
+    const payloads = messages.flatMap((message) =>
+      (tokensByStudent.get(message.studentId) ?? []).map((token) => ({
+        token,
+        body: {
+          to: token,
+          title: message.title,
+          body: message.body,
+          sound: "default",
+          priority: "high" as const,
+          channelId: CHANNEL_ID,
+          data: {
+            target: message.target,
+            ...(message.targetId ? { targetId: message.targetId } : {}),
+          },
+        },
+      }))
+    );
 
     for (let index = 0; index < payloads.length; index += BATCH_SIZE) {
       const batch = payloads.slice(index, index + BATCH_SIZE);
-      await fetch(EXPO_PUSH_URL, {
+      const response = await fetch(EXPO_PUSH_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(batch),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(batch.map((item) => item.body)),
       }).catch(() => undefined);
+
+      if (!response?.ok) continue;
+
+      const result = (await response.json().catch(() => null)) as {
+        data?: ExpoPushTicket[];
+      } | null;
+
+      if (result?.data) {
+        await pruneInvalidTokens(
+          batch.map((item) => item.token),
+          result.data
+        );
+      }
     }
   } catch {
     console.error("Failed to deliver student push notifications");
   }
+}
+
+/** Single-recipient convenience wrapper. */
+export async function sendStudentPush(
+  message: StudentPushMessage
+): Promise<void> {
+  await sendStudentPushes([message]);
 }

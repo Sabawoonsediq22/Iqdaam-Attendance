@@ -10,6 +10,7 @@ import {
   exams,
   examParticipantUpdateSchema,
 } from "@/lib/schema";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 /**
  * PATCH /api/exams/[id]/participants/[pid]
@@ -34,7 +35,7 @@ export async function PATCH(
     const { id, pid } = await params;
 
     const [exam] = await db
-      .select({ id: exams.id, status: exams.status })
+      .select({ id: exams.id, status: exams.status, title: exams.title })
       .from(exams)
       .where(eq(exams.id, id));
 
@@ -131,6 +132,14 @@ export async function PATCH(
         );
     }
 
+    await sendStudentPush({
+      studentId: updated.studentId,
+      title: "Exam roster updated",
+      body: `Your status for ${exam.title} is now ${updated.status}.`,
+      target: "exams",
+      targetId: id,
+    });
+
     return NextResponse.json(updated);
   } catch (error) {
     console.error("Update exam participant error:", error);
@@ -210,6 +219,14 @@ export async function DELETE(
     await db
       .delete(examParticipants)
       .where(eq(examParticipants.id, pid));
+
+    await sendStudentPush({
+      studentId: existing[0].studentId,
+      title: "Exam roster updated",
+      body: "You were removed from an exam roster.",
+      target: "exams",
+      targetId: id,
+    });
 
     return new Response(null, { status: 204 });
   } catch (error) {

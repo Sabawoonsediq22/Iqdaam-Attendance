@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
 import { classScope, hasRole, studentIdInScope } from "@/lib/guard";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush } from "@/lib/push-notifications";
 import { nextAvailableStudentId } from "@/lib/student-id";
 import { deleteAvatarFromStorage } from "@/lib/avatar-storage";
 import { db } from "@/lib/db";
@@ -119,6 +120,13 @@ export async function PATCH(
     } catch (error) {
       console.error("Failed to create notification for student update:", error);
     }
+
+    await sendStudentPush({
+      studentId: id,
+      title: "Profile updated",
+      body: "Your student details were updated by the school. Open Attendly to review them.",
+      target: "profile",
+    });
 
     return NextResponse.json(toPublicStudent(updated));
   } catch {

@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { fees, receipts } from "@/lib/schema";
 import { eq } from "drizzle-orm";
 import { createReceiptRecord } from "@/lib/receipts";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 export async function POST(request: NextRequest) {
   try {
@@ -52,6 +53,21 @@ export async function POST(request: NextRequest) {
       });
       return refundReceipt;
     });
+
+    const [feeRow] = await db
+      .select({ studentId: fees.studentId })
+      .from(fees)
+      .where(eq(fees.id, original.feeId))
+      .limit(1);
+
+    if (feeRow) {
+      await sendStudentPush({
+        studentId: feeRow.studentId,
+        title: "Refund processed",
+        body: `A refund of ${refundAmount.toFixed(2)} was processed on your account.`,
+        target: "fees",
+      });
+    }
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

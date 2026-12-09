@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { storage } from "@/lib/storage";
 import { canAccessClass } from "@/lib/guard";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPush } from "@/lib/push-notifications";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { params } = context;
@@ -81,6 +82,13 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       console.error("Failed to create notification for attendance update:", error);
     }
 
+    await sendStudentPush({
+      studentId: updated.studentId,
+      title: "Attendance updated",
+      body: `Your attendance for ${date} in ${className} is now ${updated.status}.`,
+      target: "attendance",
+    });
+
     return NextResponse.json(updated);
   } catch{
     return NextResponse.json(
@@ -139,6 +147,13 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     } catch (error) {
       console.error("Failed to create notification for attendance deletion:", error);
     }
+
+    await sendStudentPush({
+      studentId: existingAttendance.studentId,
+      title: "Attendance removed",
+      body: `Your attendance record for ${date} in ${className} was removed.`,
+      target: "attendance",
+    });
 
     return NextResponse.json(null, { status: 204 });
   } catch{

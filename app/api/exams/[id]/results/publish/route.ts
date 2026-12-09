@@ -9,7 +9,7 @@ import {
   publishExamResults,
 } from "@/lib/exams/service";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import { sendStudentPush } from "@/lib/push-notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 
 /**
  * POST /api/exams/[id]/results/publish
@@ -59,15 +59,15 @@ export async function POST(
             .from(examResults)
             .where(eq(examResults.examId, id));
 
-          for (const { studentId } of resultStudents) {
-            await sendStudentPush({
+          await sendStudentPushes(
+            resultStudents.map(({ studentId }) => ({
               studentId,
               title: "Exam result published",
               body: `Results for ${exam.title} are now available.`,
-              target: "result",
+              target: "result" as const,
               targetId: id,
-            });
-          }
+            }))
+          );
         }
       } catch (error) {
         console.error("Failed to create publication notification:", error);

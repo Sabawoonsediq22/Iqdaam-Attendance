@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
-import { users, updateExamStatusSchema } from "@/lib/schema";import { ExamServiceError, setExamStatus } from "@/lib/exams/service";
+import {
+  examParticipants,
+  users,
+  updateExamStatusSchema,
+} from "@/lib/schema";
+import { ExamServiceError, setExamStatus } from "@/lib/exams/service";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 
 /**
  * POST /api/exams/[id]/status
@@ -68,6 +74,26 @@ export async function POST(
       } catch (error) {
         console.error("Failed to create status-change notification:", error);
       }
+
+      const participants = await db
+        .select({ studentId: examParticipants.studentId })
+        .from(examParticipants)
+        .where(
+          and(
+            eq(examParticipants.examId, updated.id),
+            eq(examParticipants.status, "included")
+          )
+        );
+
+      await sendStudentPushes(
+        participants.map((row) => ({
+          studentId: row.studentId,
+          title: "Exam update",
+          body: `${updated.title} is now ${updated.status}.`,
+          target: "exams" as const,
+          targetId: updated.id,
+        }))
+      );
 
       return NextResponse.json(updated);
     } catch (error) {

@@ -58,6 +58,8 @@ export interface BulkAddParticipantsResult {
   added: number;
   /** Students that were already on the roster (untouched). */
   alreadyPresent: number;
+  /** Student ids for the rows created by this add (push notifications). */
+  addedStudentIds: string[];
 }
 
 /**
@@ -148,6 +150,7 @@ export async function bulkAddExamParticipants(
     );
 
     let added = 0;
+    const addedStudentIds: string[] = [];
     const insertMissing = async (
       ids: string[],
       source: "class" | "manual"
@@ -167,8 +170,12 @@ export async function bulkAddExamParticipants(
             }))
           )
           .onConflictDoNothing()
-          .returning({ id: examParticipants.id });
+          .returning({
+            id: examParticipants.id,
+            studentId: examParticipants.studentId,
+          });
         added += inserted.length;
+        addedStudentIds.push(...inserted.map((row) => row.studentId));
       }
     };
 
@@ -183,6 +190,7 @@ export async function bulkAddExamParticipants(
     return {
       added,
       alreadyPresent: distinctCandidates - added,
+      addedStudentIds,
     };
   });
 }

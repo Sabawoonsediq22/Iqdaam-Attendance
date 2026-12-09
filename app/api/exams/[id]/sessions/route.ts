@@ -20,6 +20,7 @@ import {
   validateSessionPlacement,
 } from "@/lib/exams/service";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
+import { sendStudentPushes } from "@/lib/push-notifications";
 import { formatTime, parseTime, timeToMinutes } from "@/lib/time";
 
 /**
@@ -248,6 +249,26 @@ export async function POST(
     } catch (error) {
       console.error("Failed to advance the exam status after placement:", error);
     }
+
+    const participants = await db
+      .select({ studentId: examParticipants.studentId })
+      .from(examParticipants)
+      .where(
+        and(
+          eq(examParticipants.examId, id),
+          eq(examParticipants.status, "included")
+        )
+      );
+
+    await sendStudentPushes(
+      participants.map((row) => ({
+        studentId: row.studentId,
+        title: "Exam timetable updated",
+        body: `A session for ${exam.title} was scheduled. Open Attendly to see the timetable.`,
+        target: "exams" as const,
+        targetId: id,
+      }))
+    );
 
     return NextResponse.json(joined ?? created, { status: 201 });
   } catch (error) {
