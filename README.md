@@ -137,7 +137,6 @@ A modern, full-featured student attendance tracking system built with Next.js, T
    npm run seed:admin
 
    # Seed with sample data
-   npm run seed:programs
    ```
 
 5. **Start Development Server**
@@ -181,7 +180,6 @@ npm run build              # Build for production
 npm run start              # Start production server
 npm run lint               # Run ESLint
 npm run seed:admin         # Create or repair the admin account (SEED_ADMIN_EMAIL)
-npm run seed:programs      # Seed sample programs
 npm run link:teachers      # Link teacher accounts to roster records by email
 npm run cleanup-notifications  # Clean old notifications
 ```

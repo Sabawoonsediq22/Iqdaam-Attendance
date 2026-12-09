@@ -39,7 +39,6 @@ import EditStudentModal from "@/components/EditStudentModal";
 import EditFeeModal from "@/components/EditFeeModal";
 import EnrollStudentModal from "@/components/EnrollStudentModal";
 import { StudentAvatarDialog } from "@/components/student-avatar-dialog";
-import ReceiptHistory from "@/components/ReceiptHistory";
 import { ReceiptPreview, type ReceiptDetails } from "@/components/ReceiptPreview";
 import { StudentExamHistory } from "@/components/exams/student-exam-history";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
@@ -274,7 +273,6 @@ export default function StudentProfilePage() {
   const {
     data: receipts = [],
   } = useQuery<ReceiptRow[]>({
-    // Same key as ReceiptHistory: shared cache, refreshed by the same
     // invalidations (e.g. when EditFeeModal records a new receipt).
     queryKey: ["/api/receipts", id],
     enabled: Boolean(student),
@@ -1207,7 +1205,6 @@ export default function StudentProfilePage() {
         </CardContent>
       </Card>
 
-      <ReceiptHistory studentId={id} />
 
       {/* Exam participation + published results (plan §10.3) */}
       <StudentExamHistory studentId={id} />
