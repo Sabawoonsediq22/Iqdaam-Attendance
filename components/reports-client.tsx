@@ -318,19 +318,52 @@ export default function ReportsClient({ students, classes }: Props) {
     [preset, customFrom, customTo]
   );
 
+  // When a class is selected, only show students enrolled in that class.
+  const classStudentsQuery = useQuery<PublicStudent[]>({
+    queryKey: ["/api/students", { classId: selectedClass }],
+    enabled: view === "attendance" && selectedClass !== "all",
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/students?classId=${encodeURIComponent(selectedClass)}`,
+        { cache: "no-store" }
+      );
+      return readJson<PublicStudent[]>(response);
+    },
+  });
+
+  const availableStudents =
+    selectedClass === "all" ? students : (classStudentsQuery.data ?? []);
+
+  // If a URL-seeded/student selection is not enrolled in the chosen class,
+  // clear it once the class roster has loaded.
+  useEffect(() => {
+    if (selectedClass === "all" || selectedStudent === "all") return;
+    if (classStudentsQuery.isPending || classStudentsQuery.isError) return;
+    const inClass = (classStudentsQuery.data ?? []).some(
+      (s) => s.id === selectedStudent
+    );
+    if (!inClass) setSelectedStudent("all");
+  }, [
+    selectedClass,
+    selectedStudent,
+    classStudentsQuery.data,
+    classStudentsQuery.isPending,
+    classStudentsQuery.isError,
+  ]);
+
   const selectedStudentData = students.find((s) => s.id === selectedStudent);
 
   // Client-side filtering so users can find a student quickly among hundreds
   const filteredStudents = useMemo(() => {
     const query = studentQuery.trim().toLowerCase();
-    if (!query) return students;
-    return students.filter((student) => {
+    if (!query) return availableStudents;
+    return availableStudents.filter((student) => {
       const haystack = `${student.name} ${student.fatherName} ${
         student.studentId ?? ""
       }`.toLowerCase();
       return haystack.includes(query);
     });
-  }, [students, studentQuery]);
+  }, [availableStudents, studentQuery]);
 
   /* ------------------------------------------------------------------ */
   /* Data                                                               */
@@ -616,7 +649,11 @@ export default function ReportsClient({ students, classes }: Props) {
                     <Label htmlFor="class-filter">Class</Label>
                     <Select
                       value={selectedClass}
-                      onValueChange={setSelectedClass}
+                      onValueChange={(value) => {
+                        setSelectedClass(value);
+                        setSelectedStudent("all");
+                        setStudentQuery("");
+                      }}
                     >
                       <SelectTrigger id="class-filter">
                         <SelectValue placeholder="All Classes" />
@@ -670,9 +707,18 @@ export default function ReportsClient({ students, classes }: Props) {
                             onValueChange={setStudentQuery}
                           />
                           <CommandList className="max-h-64">
-                            {filteredStudents.length === 0 && (
-                              <CommandEmpty>No student found.</CommandEmpty>
-                            )}
+                            {selectedClass !== "all" && classStudentsQuery.isPending ? (
+                              <div className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Loading students...
+                              </div>
+                            ) : filteredStudents.length === 0 ? (
+                              <CommandEmpty>
+                                {selectedClass !== "all"
+                                  ? "No students enrolled in this class."
+                                  : "No student found."}
+                              </CommandEmpty>
+                            ) : null}
                             <CommandGroup className="p-2">
                               {!studentQuery.trim() && (
                                 <CommandItem

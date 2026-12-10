@@ -16,7 +16,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -56,13 +55,11 @@ import type {
   StudentClass,
 } from "@/lib/schema";
 import {
+  addMonths,
   eachDayOfInterval,
-  endOfMonth,
   format,
   parseISO,
-  startOfMonth,
 } from "date-fns";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -145,7 +142,7 @@ const placeholder = (
   <span className="italic text-muted-foreground">Not provided</span>
 );
 
-/** Small stat tile for the attendance summary. */
+/** Compact attendance stat shown beside the class picker. */
 function StatTile({
   label,
   value,
@@ -156,14 +153,16 @@ function StatTile({
   dot: string;
 }) {
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <div className="flex items-center gap-2">
+    <div className="rounded-lg border bg-card px-3 py-2">
+      <div className="flex items-center gap-1.5">
         <span className={cn("size-2 shrink-0 rounded-full", dot)} />
         <p className="truncate text-xs font-medium text-muted-foreground">
           {label}
         </p>
       </div>
-      <p className="mt-1.5 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-1 text-lg font-semibold leading-none tabular-nums">
+        {value}
+      </p>
     </div>
   );
 }
@@ -311,9 +310,6 @@ export default function StudentProfilePage() {
   const [loadingReceiptFeeId, setLoadingReceiptFeeId] = useState<string | null>(
     null
   );
-  const [selectedMonth, setSelectedMonth] = useState<Date>(
-    startOfMonth(new Date())
-  );
   const [selectedClass, setSelectedClass] = useState("");
 
   const enrolledClasses = useMemo(
@@ -330,14 +326,39 @@ export default function StudentProfilePage() {
     selectedClass ||
     (enrolledClasses.length > 0 ? enrolledClasses[0].id : "");
 
-  // Start date of the class the attendance view is scoped to — days before
-  // it can never hold a record, so the calendar shows them as N/A instead of
-  // an empty "No record" tile.
-  const selectedClassStartDate = enrolledClasses.find(
-    (cls) => cls.id === effectiveSelectedClass
-  )?.startDate;
-  const classStartLabel = selectedClassStartDate
-    ? format(parseISO(selectedClassStartDate), "MMM d, yyyy")
+  /**
+   * Attendance window for the selected class:
+   * - a class with an end date shows its full start → end period
+   * - an ongoing class shows its first month, then grows day by day as the
+   *   start date recedes further into the past
+   */
+  const attendanceRange = useMemo(() => {
+    const cls = enrolledClasses.find(
+      (item) => item.id === effectiveSelectedClass
+    );
+    if (!cls?.startDate) return null;
+
+    const start = parseISO(cls.startDate);
+    if (isNaN(start.getTime())) return null;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (cls.endDate) {
+      const parsedEnd = parseISO(cls.endDate);
+      const end = isNaN(parsedEnd.getTime()) ? today : parsedEnd;
+      return { start, end: end < start ? start : end };
+    }
+
+    const oneMonthIn = addMonths(start, 1);
+    return { start, end: oneMonthIn > today ? oneMonthIn : today };
+  }, [enrolledClasses, effectiveSelectedClass]);
+
+  const attendanceRangeLabel = attendanceRange
+    ? `${format(attendanceRange.start, "MMM d, yyyy")} – ${format(
+        attendanceRange.end,
+        "MMM d, yyyy"
+      )}`
     : "";
 
   const getClassName = (classId: string) =>
@@ -443,12 +464,11 @@ export default function StudentProfilePage() {
     }
   };
 
-  /* ---------- attendance computations (scoped to month + class) ---------- */
+  /* ---------- attendance computations (scoped to class date range) ---------- */
 
-  const monthlyAttendance = useMemo(() => {
-    const start = startOfMonth(selectedMonth);
-    const end = endOfMonth(selectedMonth);
-    return eachDayOfInterval({ start, end }).map((date) => {
+  const attendanceDays = useMemo(() => {
+    if (!attendanceRange) return [];
+    return eachDayOfInterval(attendanceRange).map((date) => {
       const dateStr = format(date, "yyyy-MM-dd");
       const record = attendance.find(
         (a) => a.classId === effectiveSelectedClass && a.date === dateStr
@@ -457,21 +477,17 @@ export default function StudentProfilePage() {
         date,
         dateStr,
         status: record?.status || null,
-        // The class hadn't started yet — attendance can't exist for it.
-        beforeStart: Boolean(
-          selectedClassStartDate && dateStr < selectedClassStartDate
-        ),
         dayName: format(date, "EEE"),
         dayNumber: format(date, "d"),
       };
     });
-  }, [attendance, effectiveSelectedClass, selectedMonth, selectedClassStartDate]);
+  }, [attendance, effectiveSelectedClass, attendanceRange]);
 
-  const monthlyStats = useMemo(() => {
+  const attendanceStats = useMemo(() => {
     let present = 0;
     let absent = 0;
     let late = 0;
-    for (const day of monthlyAttendance) {
+    for (const day of attendanceDays) {
       // Fridays are the weekend and hidden on the calendar — exclude them
       // here too, so the stats never count a tile that isn't visible.
       if (day.date.getDay() === 5) continue;
@@ -480,21 +496,16 @@ export default function StudentProfilePage() {
       else if (day.status === "late") late += 1;
     }
     return { present, absent, late, total: present + absent + late };
-  }, [monthlyAttendance]);
+  }, [attendanceDays]);
 
-  // Late days count as half attendance, scoped to the selected month + class
-  const monthlyRate = monthlyStats.total
+  // Late days count as half attendance, scoped to the selected class
+  const attendanceRate = attendanceStats.total
     ? Math.round(
-        ((monthlyStats.present + monthlyStats.late / 2) / monthlyStats.total) *
+        ((attendanceStats.present + attendanceStats.late / 2) /
+          attendanceStats.total) *
           100
       )
     : 0;
-
-  const distributionData = [
-    { name: "Present", value: monthlyStats.present, color: "hsl(var(--success))" },
-    { name: "Absent", value: monthlyStats.absent, color: "hsl(var(--destructive))" },
-    { name: "Late", value: monthlyStats.late, color: "hsl(var(--warning))" },
-  ];
 
   const backButton = (
     <Link
@@ -786,8 +797,8 @@ export default function StudentProfilePage() {
             <CalendarCheck className="h-4 w-4 text-primary" aria-hidden />
             Attendance
           </CardTitle>
-          {monthlyStats.total > 0 && (
-            <Badge variant="outline">{monthlyRate}% rate</Badge>
+          {attendanceStats.total > 0 && (
+            <Badge variant="outline">{attendanceRate}% rate</Badge>
           )}
         </CardHeader>
         <CardContent className="space-y-5">
@@ -812,30 +823,9 @@ export default function StudentProfilePage() {
             </p>
           ) : (
             <>
-              {/* Filters */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="flex flex-1 flex-col gap-1">
-                  <label
-                    htmlFor="attendance-month"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Month
-                  </label>
-                  <Input
-                    id="attendance-month"
-                    type="month"
-                    value={format(selectedMonth, "yyyy-MM")}
-                    onChange={(e) => {
-                      // parseISO treats date-only strings as LOCAL midnight;
-                      // new Date("yyyy-MM-01") parses as UTC midnight, which
-                      // shifts the grid a day in negative-UTC timezones.
-                      const date = parseISO(e.target.value + "-01");
-                      if (!isNaN(date.getTime())) setSelectedMonth(date);
-                    }}
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-1 flex-col gap-1">
+              {/* Class picker plus a compact attendance breakdown */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-col gap-1 sm:w-64">
                   <label className="text-xs font-medium text-muted-foreground">
                     Class
                   </label>
@@ -846,46 +836,56 @@ export default function StudentProfilePage() {
                     <SelectTrigger>
                       <SelectValue placeholder="Choose a class" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent
+                      align="start"
+                      className="max-w-[calc(100vw-2rem)]"
+                    >
                       {enrolledClasses.map((cls) => (
-                        <SelectItem key={cls.id} value={cls.id}>
-                          {cls.name}
+                        <SelectItem key={cls.id} value={cls.id} title={cls.name}>
+                          <span className="block truncate">{cls.name}</span>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:flex sm:items-stretch">
+                  <StatTile
+                    label="Present"
+                    value={attendanceStats.present}
+                    dot="bg-attendance-present"
+                  />
+                  <StatTile
+                    label="Absent"
+                    value={attendanceStats.absent}
+                    dot="bg-attendance-absent"
+                  />
+                  <StatTile
+                    label="Late"
+                    value={attendanceStats.late}
+                    dot="bg-attendance-late"
+                  />
+                </div>
               </div>
 
-              {/* Calendar — Fridays are the school weekend and hidden;
-                  days before the class start date render as N/A */}
+              {/* Calendar — Fridays are the school weekend and hidden */}
               <div>
-                <h3 className="mb-3 text-sm font-semibold">
-                  {format(selectedMonth, "MMMM yyyy")} —{" "}
+                <h3 className="text-sm font-semibold">
                   {getClassName(effectiveSelectedClass)}
                 </h3>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  {attendanceRangeLabel}
+                </p>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-7">
-                  {monthlyAttendance
+                  {attendanceDays
                     .filter((day) => day.date.getDay() !== 5)
                     .map((day) => {
-                      // A day before the class start date can never hold a
-                      // record: grey it out as N/A rather than showing the
-                      // misleading "No record" state (an existing record,
-                      // if any, still wins so history stays visible).
-                      const isNotApplicable = day.beforeStart && !day.status;
                       return (
                         <div
                           key={day.dateStr}
-                          title={
-                            isNotApplicable
-                              ? `Class starts ${classStartLabel}`
-                              : undefined
-                          }
                           className={cn(
                             "flex flex-col items-center gap-1 rounded-lg border p-2.5 text-center",
-                            isNotApplicable
-                              ? "border-dashed border-border/70 bg-muted/20 text-muted-foreground/50"
-                              : day.status
+                            day.status
                               ? statusTile[day.status]
                               : "border-border bg-muted/40 text-muted-foreground"
                           )}
@@ -896,21 +896,15 @@ export default function StudentProfilePage() {
                           <span className="text-sm font-semibold leading-none">
                             {day.dayNumber}
                           </span>
-                          {isNotApplicable ? (
-                            <span className="text-[10px] font-semibold leading-none">
-                              N/A
-                            </span>
-                          ) : (
-                            <span
-                              className={cn(
-                                "size-2 rounded-full",
-                                day.status
-                                  ? statusDot[day.status]
-                                  : "border border-border bg-transparent"
-                              )}
-                              aria-hidden
-                            />
-                          )}
+                          <span
+                            className={cn(
+                              "size-2 rounded-full",
+                              day.status
+                                ? statusDot[day.status]
+                                : "border border-border bg-transparent"
+                            )}
+                            aria-hidden
+                          />
                         </div>
                       );
                     })}
@@ -937,108 +931,6 @@ export default function StudentProfilePage() {
                     />
                     No record
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className="size-2 rounded-sm border border-dashed border-muted-foreground/60"
-                      aria-hidden
-                    />
-                    Not started
-                  </span>
-                </div>
-              </div>
-
-              {/* Distribution — scoped to the selected month + class */}
-              <div className="border-t pt-5">
-                <h3 className="mb-3 text-sm font-semibold">
-                  Distribution — {format(selectedMonth, "MMMM yyyy")}
-                </h3>
-                {monthlyStats.total > 0 ? (
-                  <div className="flex flex-col items-center gap-6 sm:flex-row">
-                    <ResponsiveContainer
-                      width="100%"
-                      height={200}
-                      className="sm:w-1/2"
-                    >
-                      <PieChart>
-                        <Pie
-                          data={distributionData}
-                          cx="50%"
-                          cy="50%"
-                          labelLine={false}
-                          label={({ percent }) =>
-                            percent > 0.05
-                              ? `${(percent * 100).toFixed(0)}%`
-                              : ""
-                          }
-                          outerRadius={65}
-                          dataKey="value"
-                        >
-                          {distributionData.map((entry, index) => (
-                            <Cell
-                              key={`cell-${index}`}
-                              fill={entry.color}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          formatter={(value, name) => [
-                            `${value} days`,
-                            name,
-                          ]}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="flex w-full flex-col gap-3 sm:w-1/2">
-                      {distributionData.map((item) => (
-                        <div key={item.name} className="flex items-center gap-3">
-                          <span
-                            className="size-3 shrink-0 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          <span className="text-sm font-medium">
-                            {item.name}
-                          </span>
-                          <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                            {item.value} days
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    No attendance records for this month and class yet.
-                  </p>
-                )}
-              </div>
-
-              {/* Overall summary */}
-              <div className="border-t pt-5">
-                <h3 className="mb-3 text-sm font-semibold">
-                  Attendance summary — {format(selectedMonth, "MMMM yyyy")} ·{" "}
-                  {getClassName(effectiveSelectedClass)}
-                </h3>
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <StatTile
-                    label="Present days"
-                    value={monthlyStats.present}
-                    dot="bg-attendance-present"
-                  />
-                  <StatTile
-                    label="Absent days"
-                    value={monthlyStats.absent}
-                    dot="bg-attendance-absent"
-                  />
-                  <StatTile
-                    label="Late days"
-                    value={monthlyStats.late}
-                    dot="bg-attendance-late"
-                  />
-                  <StatTile
-                    label="Attendance rate"
-                    value={`${monthlyRate}%`}
-                    dot="bg-primary"
-                  />
                 </div>
               </div>
             </>

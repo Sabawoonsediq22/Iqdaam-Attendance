@@ -76,6 +76,8 @@ export function CollectPaymentDialog({
   );
   const [selectedFeeId, setSelectedFeeId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  // `null` means "show the fee's stored discount"; any string is a user edit.
+  const [discountInput, setDiscountInput] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -90,6 +92,7 @@ export function CollectPaymentDialog({
       setSelectedStudentId(studentId ?? null);
       setSelectedFeeId(null);
       setAmount("");
+      setDiscountInput(null);
       setPaymentMethod("cash");
       setNotes("");
       setSavedReceipt(null);
@@ -157,7 +160,14 @@ export function CollectPaymentDialog({
     selectedFee?.studentName ??
     studentsWithBalance.find((student) => student.id === selectedStudentId)
       ?.name;
-  const balance = selectedFee ? parseFloat(selectedFee.feeUnpaid || "0") : 0;
+  const feeToBePaid = selectedFee ? parseFloat(selectedFee.feeToBePaid || "0") : 0;
+  const feePaid = selectedFee ? parseFloat(selectedFee.feePaid || "0") : 0;
+  // Untouched input falls back to the fee's stored discount.
+  const discount = discountInput ?? selectedFee?.discount ?? "";
+  const discountValue =
+    discount.trim() === "" ? 0 : parseFloat(discount) || 0;
+  const payable = Math.max(feeToBePaid - discountValue, 0);
+  const balance = Math.max(payable - feePaid, 0);
   const payAmount =
     amount.trim() === "" ? balance : parseFloat(amount) || 0;
   const remaining = Math.max(balance - payAmount, 0);
@@ -166,12 +176,14 @@ export function CollectPaymentDialog({
     setSelectedStudentId(id);
     setSelectedFeeId(null);
     setAmount("");
+    setDiscountInput(null);
   };
 
   const resetStudent = () => {
     setSelectedStudentId(null);
     setSelectedFeeId(null);
     setAmount("");
+    setDiscountInput(null);
   };
 
   const handleSubmit = async () => {
@@ -181,6 +193,14 @@ export function CollectPaymentDialog({
       toast.error("Enter a payment amount");
       return;
     }
+    if (discountValue < 0) {
+      toast.error("Discount cannot be negative");
+      return;
+    }
+    if (discountValue > feeToBePaid + 0.001) {
+      toast.error("Discount cannot exceed the fee amount");
+      return;
+    }
     if (payAmount > balance + 0.001) {
       toast.error("Payment cannot exceed the outstanding balance");
       return;
@@ -188,13 +208,13 @@ export function CollectPaymentDialog({
 
     setIsSubmitting(true);
     try {
-      const newPaid = parseFloat(selectedFee.feePaid || "0") + payAmount;
+      const newPaid = feePaid + payAmount;
       const res = await fetch(`/api/fees/${selectedFee.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           feePaid: newPaid.toFixed(2),
-          discount: selectedFee.discount ?? "0",
+          discount: discountValue.toFixed(2),
           paymentDate: toIsoDate(new Date()),
           paymentMethod,
           notes,
@@ -341,6 +361,7 @@ export function CollectPaymentDialog({
                 onClick={() => {
                   setSelectedFeeId(fee.id);
                   setAmount("");
+                  setDiscountInput(null);
                 }}
                 disabled={isSubmitting}
                 className={cn(
@@ -365,7 +386,7 @@ export function CollectPaymentDialog({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-2">
           <Label htmlFor="collect-amount">Amount</Label>
           <Input
@@ -377,6 +398,19 @@ export function CollectPaymentDialog({
             value={amount}
             placeholder={balance.toFixed(2)}
             onChange={(event) => setAmount(event.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="collect-discount">Discount</Label>
+          <Input
+            id="collect-discount"
+            type="number"
+            step="0.01"
+            min="0"
+            max={feeToBePaid}
+            value={discount}
+            placeholder="0.00"
+            onChange={(event) => setDiscountInput(event.target.value)}
           />
         </div>
         <div className="space-y-2">
