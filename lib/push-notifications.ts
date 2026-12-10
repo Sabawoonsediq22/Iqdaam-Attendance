@@ -7,7 +7,7 @@ import { studentPushTokens } from "@/lib/schema";
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const BATCH_SIZE = 100;
 /** Must match the channel the mobile app creates (and the app config default). */
-const CHANNEL_ID = "default";
+const CHANNEL_ID = "default-v2";
 
 export type PushTarget =
   | "notifications"
@@ -61,17 +61,26 @@ async function pruneInvalidTokens(
   tickets: ExpoPushTicket[]
 ): Promise<void> {
   const invalid = new Set<string>();
+  const errors: string[] = [];
 
   tickets.forEach((ticket, index) => {
     const token = tokens[index];
     if (!token) return;
-    if (
-      ticket.status === "error" &&
-      ticket.details?.error === "DeviceNotRegistered"
-    ) {
+    if (ticket.status !== "error") return;
+
+    const code = ticket.details?.error;
+    if (code === "DeviceNotRegistered") {
       invalid.add(token);
+      return;
     }
+    // Log actionable errors (e.g. InvalidCredentials, MessageTooBig,
+    // MismatchSenderId) so delivery issues are diagnosable from server logs.
+    errors.push(code ?? "unknown");
   });
+
+  if (errors.length > 0) {
+    console.error("Expo push delivery errors:", [...new Set(errors)].join(", "));
+  }
 
   if (invalid.size === 0) return;
 
@@ -103,7 +112,10 @@ export async function sendStudentPushes(
       .from(studentPushTokens)
       .where(inArray(studentPushTokens.studentId, studentIds));
 
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      console.warn("Push skipped: no registered device tokens for target student(s).");
+      return;
+    }
 
     const tokensByStudent = new Map<string, string[]>();
     for (const row of rows) {
@@ -141,7 +153,14 @@ export async function sendStudentPushes(
         body: JSON.stringify(batch.map((item) => item.body)),
       }).catch(() => undefined);
 
-      if (!response?.ok) continue;
+      if (!response) {
+        console.error("Expo push request failed: network error");
+        continue;
+      }
+      if (!response.ok) {
+        console.error("Expo push request failed:", response.status);
+        continue;
+      }
 
       const result = (await response.json().catch(() => null)) as {
         data?: ExpoPushTicket[];
