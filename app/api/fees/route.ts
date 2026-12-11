@@ -6,7 +6,7 @@ import { fees, students, classes, teachers } from "@/lib/schema";
 import { insertFeeSchema } from "@/lib/schema";
 import { eq, and } from "drizzle-orm";
 import { createNotification, notificationTemplates } from "@/lib/notifications";
-import { sendStudentPush } from "@/lib/push-notifications";
+import { emitStudentEvent, sendStudentPush } from "@/lib/push-notifications";
 import { createReceiptRecord } from "@/lib/receipts";
 
 type FeeWithDetails = {
@@ -255,28 +255,31 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      // Compute outstanding: if feeUnpaid was stored, use it; otherwise compute
-      // from the known totals.
+      // Compute outstanding from stored totals.
       const storedFee = await db
         .select({ feeUnpaid: fees.feeUnpaid, feeToBePaid: fees.feeToBePaid, feePaid: fees.feePaid, discount: fees.discount })
         .from(fees)
         .where(eq(fees.id, created.id))
         .limit(1);
       const feeRow = storedFee[0];
-      const outstanding =
-        parseFloat(feeRow.feeUnpaid ?? "0") > 0
-          ? feeRow.feeUnpaid
+      const outstanding = feeRow
+        ? parseFloat(feeRow.feeUnpaid ?? "0") > 0
+          ? parseFloat(feeRow.feeUnpaid ?? "0")
           : Math.max(
               parseFloat(feeRow.feeToBePaid ?? feeToBePaid) -
                 parseFloat(feeRow.feePaid ?? feePaid ?? "0") -
-                (parseFloat(feeRow.discount ?? discount ?? "0") || 0),
+                parseFloat(feeRow.discount ?? discount ?? "0"),
               0,
-            );
+            )
+        : Math.max(
+            parseFloat(feeToBePaid) - parseFloat(feePaid ?? "0") - parseFloat(discount ?? "0"),
+            0,
+          );
       if (outstanding > 0) {
         await emitStudentEvent({
           studentId,
           title: "Fee due",
-          body: `You owe $${outstanding} for ${feeDetails[0]?.className}.`,
+          body: `You owe $${outstanding.toFixed(2)} for ${feeDetails[0]?.className ?? "your class"}.`,
           target: "fees",
         });
       }
