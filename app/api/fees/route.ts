@@ -255,10 +255,24 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      // Compute outstanding: if feeUnpaid was stored, use it; otherwise compute
+      // from the known totals. This handles both new and updated fee records.
+      // We're in the update path, so use updated.id.
+      const storedFee = await db
+        .select({ feeUnpaid: fees.feeUnpaid, feeToBePaid: fees.feeToBePaid, feePaid: fees.feePaid, discount: fees.discount })
+        .from(fees)
+        .where(eq(fees.id, updated.id))
+        .limit(1);
+      const feeRow = storedFee[0];
       const outstanding =
-        parseFloat(feeUnpaid ?? "0") > 0
-          ? feeUnpaid
-          : Math.max(parseFloat(feeToBePaid) - parseFloat(feePaid ?? "0") - (parseFloat(discount ?? "0") || 0), 0);
+        parseFloat(feeRow.feeUnpaid ?? "0") > 0
+          ? feeRow.feeUnpaid
+          : Math.max(
+              parseFloat(feeRow.feeToBePaid ?? feeToBePaid) -
+                parseFloat(feeRow.feePaid ?? feePaid ?? "0") -
+                (parseFloat(feeRow.discount ?? discount ?? "0") || 0),
+              0,
+            );
       if (outstanding > 0) {
         await emitStudentEvent({
           studentId,
