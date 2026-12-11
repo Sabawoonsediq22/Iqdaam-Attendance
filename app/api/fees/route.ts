@@ -256,12 +256,11 @@ export async function POST(request: NextRequest) {
       }
 
       // Compute outstanding: if feeUnpaid was stored, use it; otherwise compute
-      // from the known totals. This handles both new and updated fee records.
-      // We're in the update path, so use updated.id.
+      // from the known totals.
       const storedFee = await db
         .select({ feeUnpaid: fees.feeUnpaid, feeToBePaid: fees.feeToBePaid, feePaid: fees.feePaid, discount: fees.discount })
         .from(fees)
-        .where(eq(fees.id, updated.id))
+        .where(eq(fees.id, created.id))
         .limit(1);
       const feeRow = storedFee[0];
       const outstanding =
