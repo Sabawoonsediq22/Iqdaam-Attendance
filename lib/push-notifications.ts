@@ -184,3 +184,35 @@ export async function sendStudentPush(
 ): Promise<void> {
   await sendStudentPushes([message]);
 }
+
+/**
+ * Emits a student-scoped push event by delivering a push notification
+ * to the student's registered device token(s).
+ *
+ * This wraps sendStudentPushes with a student-focused API so that
+ * student-relevant events (fee due, result published, exam scheduled,
+ * attendance warning) trigger native push deliveries.
+ */
+export async function emitStudentEvent({
+  studentId,
+  title,
+  body,
+  target,
+  targetId,
+}: {
+  studentId: string;
+  title: string;
+  body: string;
+  target: PushTarget;
+  targetId?: string;
+}) {
+  await sendStudentPushes([
+    {
+      studentId,
+      title,
+      body,
+      target,
+      targetId,
+    },
+  ]);
+}

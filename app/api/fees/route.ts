@@ -255,6 +255,19 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      const outstanding =
+        parseFloat(feeUnpaid ?? "0") > 0
+          ? feeUnpaid
+          : Math.max(parseFloat(feeToBePaid) - parseFloat(feePaid ?? "0") - (parseFloat(discount ?? "0") || 0), 0);
+      if (outstanding > 0) {
+        await emitStudentEvent({
+          studentId,
+          title: "Fee due",
+          body: `You owe $${outstanding} for ${feeDetails[0]?.className}.`,
+          target: "fees",
+        });
+      }
+
       await sendStudentPush({
         studentId,
         title: "New fee record",
