@@ -427,35 +427,145 @@ export default function ReportsClient({ students, classes }: Props) {
   /* ------------------------------------------------------------------ */
   const buildExportTable = (): ExportTable | null => {
     if (!reportData) return null;
-    const rows = visibleRecords.map((record) => [
+
+    const records = visibleRecords;
+    const total = records.length;
+    const present = records.filter((r) => r.status === "present").length;
+    const late = records.filter((r) => r.status === "late").length;
+    const absent = records.filter((r) => r.status === "absent").length;
+    const attended = present + late;
+    const attendanceRate = total > 0 ? (attended / total) * 100 : 0;
+    const percentage = (count: number) =>
+      total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "0.0%";
+
+    const uniqueStudents = new Set(records.map((r) => r.studentId)).size;
+    const uniqueClasses = new Set(records.map((r) => r.classId)).size;
+    const recordedDays = new Set(records.map((r) => r.date)).size;
+
+    const summary = [
+      { label: "Total records", value: total },
+      { label: "Attendance rate", value: `${attendanceRate.toFixed(1)}%` },
+      { label: "Present", value: `${present} (${percentage(present)})` },
+      { label: "Late", value: `${late} (${percentage(late)})` },
+      { label: "Absent", value: `${absent} (${percentage(absent)})` },
+      { label: "Students covered", value: uniqueStudents },
+      { label: "Classes covered", value: uniqueClasses },
+      { label: "Days with records", value: recordedDays },
+    ];
+
+    const notes: string[] = [
+      "Attendance rate counts present and late as attended.",
+    ];
+
+    if (statusFilter !== "all") {
+      notes.push(
+        `Filtered to ${statusFilter} records only — the counts above describe this export, not the full period.`
+      );
+    }
+
+    if (total === 0) {
+      notes.push("No attendance records match the selected filters.");
+    } else {
+      if (attendanceRate >= 95) {
+        notes.push(`Attendance is excellent at ${attendanceRate.toFixed(1)}%.`);
+      } else if (attendanceRate < 75) {
+        notes.push(
+          `Attendance is below 75% (${attendanceRate.toFixed(
+            1
+          )}%) — consider following up with guardians.`
+        );
+      }
+
+      // Top absentees, so an exported sheet highlights who needs follow-up.
+      const absencesByStudent = new Map<
+        string,
+        { name: string; count: number }
+      >();
+      records.forEach((record) => {
+        if (record.status !== "absent") return;
+        const entry = absencesByStudent.get(record.studentId) ?? {
+          name: record.student?.name || "Unknown",
+          count: 0,
+        };
+        entry.count += 1;
+        absencesByStudent.set(record.studentId, entry);
+      });
+
+      const topAbsentees = [...absencesByStudent.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 3);
+
+      notes.push(
+        topAbsentees.length > 0
+          ? `Most absences: ${topAbsentees
+              .map((student) => `${student.name} (${student.count})`)
+              .join(", ")}.`
+          : "No absences recorded in this range."
+      );
+
+      // Weakest class by attendance rate, when there is more than one class.
+      const classTotals = new Map<
+        string,
+        { name: string; total: number; attended: number }
+      >();
+      records.forEach((record) => {
+        const entry = classTotals.get(record.classId) ?? {
+          name: record.class?.name || "Unknown",
+          total: 0,
+          attended: 0,
+        };
+        entry.total += 1;
+        if (record.status === "present" || record.status === "late") {
+          entry.attended += 1;
+        }
+        classTotals.set(record.classId, entry);
+      });
+
+      const classRates = [...classTotals.values()].filter(
+        (entry) => entry.total > 0
+      );
+      if (classRates.length > 1) {
+        const lowest = classRates.reduce((worst, entry) =>
+          entry.attended / entry.total < worst.attended / worst.total
+            ? entry
+            : worst
+        );
+        notes.push(
+          `Lowest class attendance: ${lowest.name} (${(
+            (lowest.attended / lowest.total) *
+            100
+          ).toFixed(1)}%, ${lowest.attended}/${lowest.total}).`
+        );
+      }
+    }
+
+    const scope = [
+      selectedClass !== "all"
+        ? classes.find((c) => c.id === selectedClass)?.name
+        : null,
+      selectedStudent !== "all" ? selectedStudentData?.name : null,
+    ].filter(Boolean);
+
+    const rows = records.map((record) => [
       record.date,
       record.student?.name || "Unknown",
       record.student?.studentId || "Unknown",
       record.class?.name || "Unknown",
       record.status,
     ]);
+
     return {
       columns: ["Date", "Student", "Student ID", "Class", "Status"],
       rows,
       filename: `attendance-report-${reportData.startDate}-to-${reportData.endDate}`,
       title: "Attendance Report",
       subtitle: `${reportData.startDate} to ${reportData.endDate}${
-        statusFilter !== "all" ? ` · ${statusFilter} only` : ""
-      }`,
+        scope.length > 0 ? ` · ${scope.join(" · ")}` : ""
+      }${statusFilter !== "all" ? ` · ${statusFilter} only` : ""}`,
+      summary,
+      notes,
+      footer: `Generated ${new Date().toLocaleString()}`,
     };
-  };
-
-  const handleExportPDF = () => {
-    const table = buildExportTable();
-    if (table) exportToPDFUtil(table);
-  };
-  const handleExportCSV = () => {
-    const table = buildExportTable();
-    if (table) exportToCSVUtil(table);
-  };
-  const handleExportExcel = () => {
-    const table = buildExportTable();
-    if (table) exportToExcelUtil(table);
   };
 
   const refreshAll = () => {
@@ -478,7 +588,13 @@ export default function ReportsClient({ students, classes }: Props) {
   /* Collect-payment drill-down from a record row. */
   const [collectStudentId, setCollectStudentId] = useState<string | null>(null);
 
-  const exportDisabled = !reportData || visibleRecords.length === 0;
+  // The financial tab owns its data/filters, so it hands us the ready-made
+  // export table for the shared page-header export controls.
+  const [financialExport, setFinancialExport] = useState<ExportTable | null>(
+    null
+  );
+  // Same contract for the examinations tab.
+  const [examExport, setExamExport] = useState<ExportTable | null>(null);
 
   return (
     <div className="space-y-6">
@@ -487,41 +603,16 @@ export default function ReportsClient({ students, classes }: Props) {
         actions={
           <>
             {view === "attendance" && (
-              <div className="flex">
-                <Button
-                  onClick={handleExportPDF}
-                  disabled={exportDisabled}
-                  className="rounded-r-none"
-                >
-                  <Download />
-                  Export PDF
-                </Button>
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="default"
-                      aria-label="More export formats"
-                      disabled={exportDisabled}
-                      className="rounded-l-none border-l border-primary-foreground/20 px-2"
-                    >
-                      <ChevronDown />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent className="w-40" align="end">
-                    <DropdownMenuLabel>Also export as</DropdownMenuLabel>
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem onSelect={handleExportCSV}>
-                        <Download className="mr-2 h-4 w-4" />
-                        CSV
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={handleExportExcel}>
-                        <Download className="mr-2 h-4 w-4" />
-                        Excel
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+              <ReportExportButtons table={buildExportTable()} />
+            )}
+            {view === "financial" && (
+              <ReportExportButtons
+                table={financialExport}
+                disabled={!financialExport}
+              />
+            )}
+            {view === "examinations" && (
+              <ReportExportButtons table={examExport} disabled={!examExport} />
             )}
             <Button
               variant="outline"
@@ -1023,8 +1114,12 @@ export default function ReportsClient({ students, classes }: Props) {
         </>
       )}
 
-      {view === "financial" && <FinancialReportTab />}
-      {view === "examinations" && <ExamReportTab />}
+      {view === "financial" && (
+        <FinancialReportTab onExportTableChange={setFinancialExport} />
+      )}
+      {view === "examinations" && (
+        <ExamReportTab onExportTableChange={setExamExport} />
+      )}
 
       <CollectPaymentDialog
         open={collectStudentId !== null}
@@ -1033,6 +1128,62 @@ export default function ReportsClient({ students, classes }: Props) {
         }}
         studentId={collectStudentId}
       />
+    </div>
+  );
+}
+
+/**
+ * The shared "Export PDF" split button + CSV/Excel menu used by both the
+ * Attendance and Financial reports in the page header.
+ */
+function ReportExportButtons({
+  table,
+  disabled,
+}: {
+  table: ExportTable | null;
+  disabled?: boolean;
+}) {
+  const isDisabled = disabled ?? (!table || table.rows.length === 0);
+
+  return (
+    <div className="flex">
+      <Button
+        onClick={() => table && exportToPDFUtil(table)}
+        disabled={isDisabled}
+        className="rounded-r-none"
+      >
+        <Download />
+        Export PDF
+      </Button>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="default"
+            aria-label="More export formats"
+            disabled={isDisabled}
+            className="rounded-l-none border-l border-primary-foreground/20 px-2"
+          >
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-40" align="end">
+          <DropdownMenuLabel>Also export as</DropdownMenuLabel>
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              onSelect={() => table && exportToCSVUtil(table)}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              CSV
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => table && exportToExcelUtil(table)}
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Excel
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

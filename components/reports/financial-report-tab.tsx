@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -29,14 +29,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  Banknote,
-  Download,
-  Scale,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
-import { exportToCSV, exportToExcel, exportToPDF } from "@/lib/report-export";
+import { Banknote, Scale, TrendingDown, TrendingUp } from "lucide-react";
+import type { ExportTable } from "@/lib/report-export";
 import { readJson } from "@/lib/read-json";
 import type { FinancialSummary } from "@/lib/finance";
 import { formatAFN } from "@/lib/utils";
@@ -97,7 +91,18 @@ const PIE_COLORS = [
  * business payment date) while expenses bucket by payment date — a documented
  * trade-off, same-day recording aligns them.
  */
-export function FinancialReportTab() {
+interface FinancialReportTabProps {
+  /**
+   * Lets the Reports page render the export controls in its page header,
+   * exactly like the Attendance tab. Called with the current export table
+   * (or null while loading / on unmount).
+   */
+  onExportTableChange?: (table: ExportTable | null) => void;
+}
+
+export function FinancialReportTab({
+  onExportTableChange,
+}: FinancialReportTabProps = {}) {
   const [preset, setPreset] = useState<RangePreset>("this-month");
   const [customFrom, setCustomFrom] = useState(presetRange("this-month").from);
   const [customTo, setCustomTo] = useState(presetRange("this-month").to);
@@ -144,33 +149,61 @@ export function FinancialReportTab() {
     [summary]
   );
 
-  const exportTable = () => {
-    if (!summary) return;
+  // Build the export once and hand it to the page header, so the finance tab
+  // has the same Export PDF / CSV / Excel controls as Attendance.
+  const exportTable = useMemo<ExportTable | null>(() => {
+    if (!summary) return null;
+
+    const categoryTotal = summary.byCategory.reduce(
+      (total, row) => total + (Number(row.total) || 0),
+      0
+    );
+
+    const summaryItems = [
+      { label: "Net cash received", value: formatAFN(summary.netCashReceived) },
+      { label: "Total expenses", value: formatAFN(summary.totalExpenses) },
+      { label: "Net balance", value: formatAFN(summary.netBalance) },
+      { label: "Outstanding fees", value: formatAFN(summary.outstandingFees) },
+    ];
+
+    // One clean table: the expense breakdown, with a totals row at the end.
+    const rows: (string | number)[][] = summary.byCategory.map((row) => [
+      row.name,
+      row.count,
+      Number(row.total) || 0,
+    ]);
+
+    if (rows.length > 0) {
+      const totalCount = summary.byCategory.reduce(
+        (total, row) => total + row.count,
+        0
+      );
+      rows.push(["Total", totalCount, categoryTotal]);
+    }
+
     return {
-      columns: ["Category", "Expense Count", "Total (AFN)"],
-      rows: summary.byCategory.map((row) => [
-        row.name,
-        row.count,
-        row.total,
-      ]),
+      columns: ["Category", "Count", "Total (AFN)"],
+      rows,
       filename: `financial-report-${from}-to-${to}`,
       title: "Financial Report",
-      subtitle: `${from} to ${to} · Net balance: ${summary.netBalance} AFN`,
+      subtitle: `${from} to ${to} · Net balance: ${formatAFN(
+        summary.netBalance
+      )}`,
+      summary: summaryItems,
+      footer: `Generated ${new Date().toLocaleString()}`,
     };
-  };
+  }, [summary, from, to]);
 
-  const handleExportCSV = () => {
-    const table = exportTable();
-    if (table) exportToCSV(table);
-  };
-  const handleExportExcel = () => {
-    const table = exportTable();
-    if (table) exportToExcel(table);
-  };
-  const handleExportPDF = () => {
-    const table = exportTable();
-    if (table) exportToPDF(table);
-  };
+  useEffect(() => {
+    onExportTableChange?.(exportTable);
+  }, [exportTable, onExportTableChange]);
+
+  useEffect(
+    () => () => {
+      onExportTableChange?.(null);
+    },
+    [onExportTableChange]
+  );
 
   return (
     <div className="space-y-4">
@@ -361,38 +394,7 @@ export function FinancialReportTab() {
             {/* Category table */}
             <Card className="lg:col-span-2">
               <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle>Expense Breakdown</CardTitle>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportCSV}
-                      disabled={summary.byCategory.length === 0}
-                    >
-                      <Download className="h-4 w-4" />
-                      CSV
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportExcel}
-                      disabled={summary.byCategory.length === 0}
-                    >
-                      <Download className="h-4 w-4" />
-                      Excel
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportPDF}
-                      disabled={summary.byCategory.length === 0}
-                    >
-                      <Download className="h-4 w-4" />
-                      PDF
-                    </Button>
-                  </div>
-                </div>
+                <CardTitle>Expense Breakdown</CardTitle>
               </CardHeader>
               <CardContent>
                 {summary.byCategory.length === 0 ? (

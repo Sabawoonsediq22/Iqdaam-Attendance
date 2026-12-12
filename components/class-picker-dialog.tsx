@@ -12,10 +12,16 @@ import {
 } from "@/components/ui/command";
 import type { ClassWithTeacher } from "@/lib/schema";
 
+/** Only the fields the picker renders, so lighter class sources fit too. */
+export type ClassPickerOption = Pick<
+  ClassWithTeacher,
+  "id" | "name" | "teacher" | "time" | "endTime"
+>;
+
 interface ClassPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  classes: ClassWithTeacher[];
+  classes: ClassPickerOption[];
   /** Called with the chosen class id; the dialog closes itself afterwards. */
   onSelect: (classId: string) => void;
   title?: string;

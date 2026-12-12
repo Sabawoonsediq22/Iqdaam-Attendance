@@ -119,6 +119,8 @@ export default function DashboardView() {
   // Take Attendance picks a class first; Collect Payment opens the shared
   // payment flow. Both used to be plain page links.
   const [isClassPickerOpen, setIsClassPickerOpen] = useState(false);
+  // The attention card's picker lists only classes still unmarked today.
+  const [isUnmarkedPickerOpen, setIsUnmarkedPickerOpen] = useState(false);
   const [isCollectOpen, setIsCollectOpen] = useState(false);
 
   // Student rows open the profile page; recorded so its back button returns
@@ -409,7 +411,7 @@ export default function DashboardView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsClassPickerOpen(true)}
+                      onClick={() => setIsUnmarkedPickerOpen(true)}
                       className="w-full sm:w-auto"
                     >
                       Take attendance
@@ -1038,6 +1040,17 @@ export default function DashboardView() {
         open={isClassPickerOpen}
         onOpenChange={setIsClassPickerOpen}
         classes={classes}
+        onSelect={(classId) =>
+          router.push(`/attendance?classId=${classId}`)
+        }
+      />
+
+      <ClassPickerDialog
+        open={isUnmarkedPickerOpen}
+        onOpenChange={setIsUnmarkedPickerOpen}
+        classes={classesNotMarked}
+        title="Take attendance"
+        description="Pick a class that still needs attendance today."
         onSelect={(classId) =>
           router.push(`/attendance?classId=${classId}`)
         }

@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -25,21 +24,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Loader2,
-} from "lucide-react";
-import {
-  exportToCSV,
-  exportToExcel,
-  exportToPDF,
-  type ExportTable,
-} from "@/lib/report-export";
+import { Loader2 } from "lucide-react";
+import type { ExportTable } from "@/lib/report-export";
 import { humanizeError } from "@/lib/humanizeError";
 import { readJson } from "@/lib/read-json";
-import { toast } from "sonner";
 
 /** The server's report payload (ExportTable minus the filename). */
 interface ReportTable {
@@ -49,18 +37,6 @@ interface ReportTable {
   rows: (string | number)[][];
 }
 
-const REPORT_KINDS: { value: string; label: string; needsClass?: boolean }[] = [
-  { value: "timetable", label: "Examination timetable" },
-  { value: "class-schedule", label: "Class-wise schedule", needsClass: true },
-  { value: "student-schedule", label: "Student schedules" },
-  { value: "invigilator-duty", label: "Invigilator duty schedule" },
-  { value: "room-allocation", label: "Room allocation" },
-  { value: "exam-attendance", label: "Exam attendance" },
-  { value: "results", label: "Result sheets" },
-  { value: "class-performance", label: "Class performance summary" },
-  { value: "pass-fail-stats", label: "Pass/fail statistics" },
-];
-
 function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -69,11 +45,25 @@ function slugify(value: string): string {
 }
 
 /**
- * The Examinations tab of the reports page (plan §15.1): pick an exam and a
- * report kind, preview the table, export to CSV/Excel/PDF via the shared
- * report-export helpers.
+ * Props for the Examinations tab. The page owns the export controls in its
+ * header and receives the current export table through `onExportTableChange`.
  */
-export function ExamReportTab() {
+interface ExamReportTabProps {
+  /**
+   * Lets the Reports page render the export controls in its page header,
+   * exactly like the Attendance and Financial tabs. Called with the current
+   * export table (or null while loading / on unmount).
+   */
+  onExportTableChange?: (table: ExportTable | null) => void;
+}
+
+/**
+ * The Examinations tab of the reports page: pick an exam, preview its
+ * published result sheet, and export it via the shared report-export helpers.
+ */
+export function ExamReportTab({
+  onExportTableChange,
+}: ExamReportTabProps = {}) {
   const { data: examList } = useQuery<{ data: { id: string; title: string }[] }>({
     queryKey: ["/api/exams"],
     queryFn: async () => {
@@ -85,48 +75,54 @@ export function ExamReportTab() {
   const exams = examList?.data ?? [];
 
   const [examId, setExamId] = useState<string | null>(null);
-  const [kind, setKind] = useState("timetable");
-  const [classId, setClassId] = useState<string>("all");
-
-  const needsClass = kind === "class-schedule";
-
-  const query = needsClass && classId === "all" ? null : { examId, kind, classId };
 
   const { data: table, isLoading, isError, error } = useQuery<ReportTable>({
-    queryKey: ["/api/exams", examId, "reports", kind, classId],
-    enabled: Boolean(examId) && Boolean(query),
+    queryKey: ["/api/exams", examId, "reports", "results"],
+    enabled: Boolean(examId),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (kind === "class-schedule" && classId !== "all") {
-        params.set("classId", classId);
-      }
-      const res = await fetch(
-        `/api/exams/${examId}/reports/${kind}${params.size > 0 ? `?${params}` : ""}`,
-        { cache: "no-store" }
-      );
+      const res = await fetch(`/api/exams/${examId}/reports/results`, {
+        cache: "no-store",
+      });
       return readJson<ReportTable>(res);
     },
   });
 
-  const exportTable = (format: "csv" | "excel" | "pdf") => {
-    if (!table || !examId) return;
-    const exportable: ExportTable = {
+  const examTitle = exams.find((exam) => exam.id === examId)?.title ?? "";
+
+  // Build the smart export (summary + insights) once and hand it to the page
+  // header, so Examinations has the same export controls as the other tabs.
+  const exportable = useMemo<ExportTable | null>(() => {
+    if (!table) return null;
+
+    const { summary, notes } = buildResultSummary(table.rows, table.columns);
+
+    return {
       ...table,
-      filename: `${slugify(table.title)}-${slugify(
-        REPORT_KINDS.find((entry) => entry.value === kind)?.label ?? kind
-      )}`,
+      filename: examTitle
+        ? `exam-results-${slugify(examTitle)}`
+        : "exam-results",
+      summary,
+      notes,
+      footer: `Generated ${new Date().toLocaleString()}`,
     };
-    if (format === "csv") exportToCSV(exportable);
-    else if (format === "excel") exportToExcel(exportable);
-    else exportToPDF(exportable);
-    toast.success(`Exported ${format.toUpperCase()}`);
-  };
+  }, [table, examTitle]);
+
+  useEffect(() => {
+    onExportTableChange?.(exportable);
+  }, [exportable, onExportTableChange]);
+
+  useEffect(
+    () => () => {
+      onExportTableChange?.(null);
+    },
+    [onExportTableChange]
+  );
 
   if (exams.length === 0) {
     return (
-      <Card>
-        <CardContent className="py-10 text-center text-sm text-muted-foreground">
-          No exams yet — create one to generate examination reports.
+      <Card className="pt-4">
+        <CardContent className=" text-center text-sm text-muted-foreground">
+          No exams yet — create one to generate its result sheet.
         </CardContent>
       </Card>
     );
@@ -135,84 +131,35 @@ export function ExamReportTab() {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Examination Reports</CardTitle>
+        <CardTitle className="text-base">Examination Results</CardTitle>
         <CardDescription>
-          Nine report views over the exam module&apos;s data — timetable, duty
-          rosters, attendance, result sheets, and performance summaries.
+          Choose an exam to preview its published result sheet — scores, grades,
+          and pass/fail — then export it from the page header.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-64 space-y-1.5">
-            <label className="text-sm font-medium">Exam</label>
-            <Select
-              value={examId ?? undefined}
-              onValueChange={(value) => setExamId(value)}
-            >
-              <SelectTrigger aria-label="Exam">
-                <SelectValue placeholder="Select an exam" />
-              </SelectTrigger>
-              <SelectContent>
-                {exams.map((exam) => (
-                  <SelectItem key={exam.id} value={exam.id}>
-                    {exam.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="w-64 space-y-1.5">
-            <label className="text-sm font-medium">Report</label>
-            <Select value={kind} onValueChange={setKind}>
-              <SelectTrigger aria-label="Report kind">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {REPORT_KINDS.map((entry) => (
-                  <SelectItem key={entry.value} value={entry.value}>
-                    {entry.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {needsClass && (
-            <div className="w-56 space-y-1.5">
-              <label className="text-sm font-medium">Class</label>
-              <ExamClassSelect value={classId} onChange={setClassId} />
-            </div>
-          )}
-          {table && (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => exportTable("csv")}
-              >
-                <Download className="h-4 w-4" />
-                CSV
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => exportTable("excel")}
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                Excel
-              </Button>
-              <Button size="sm" onClick={() => exportTable("pdf")}>
-                <FileText className="h-4 w-4" />
-                PDF
-              </Button>
-            </div>
-          )}
+        <div className="w-64 space-y-1.5">
+          <label className="text-sm font-medium">Exam</label>
+          <Select
+            value={examId ?? undefined}
+            onValueChange={(value) => setExamId(value)}
+          >
+            <SelectTrigger aria-label="Exam">
+              <SelectValue placeholder="Select an exam" />
+            </SelectTrigger>
+            <SelectContent>
+              {exams.map((exam) => (
+                <SelectItem key={exam.id} value={exam.id}>
+                  {exam.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        {!examId || (needsClass && classId === "all") ? (
+        {!examId ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            {needsClass
-              ? "Select a class to generate its schedule."
-              : "Select an exam to generate a report."}
+            Select an exam to generate its result sheet.
           </p>
         ) : isLoading ? (
           <div className="flex items-center justify-center py-10">
@@ -246,7 +193,7 @@ export function ExamReportTab() {
                         colSpan={table.columns.length}
                         className="py-6 text-center text-sm text-muted-foreground"
                       >
-        Nothing to report yet for this selection.
+                        Nothing to report yet for this selection.
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -272,39 +219,43 @@ export function ExamReportTab() {
 }
 
 /**
- * Loads the exam's participating classes for the class-schedule filter —
- * derived from the exam's student schedules endpoint (students → classes).
+ * Summarises a published result sheet for exports: students, passed, failed,
+ * and pass rate as headline figures, with withheld results as a supporting
+ * note. The result column is located by name because the sheet's session and
+ * grade columns vary per exam.
  */
-function ExamClassSelect({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { data: classes = [] } = useQuery<
-    { id: string; name: string }[]
-  >({
-    queryKey: ["/api/classes"],
-    queryFn: async () => {
-      const res = await fetch("/api/classes", { cache: "no-store" });
-      if (!res.ok) throw new Error("Failed to fetch classes");
-      return res.json();
-    },
-  });
+function buildResultSummary(
+  rows: (string | number)[][],
+  columns: string[]
+): {
+  summary: { label: string; value: string | number }[];
+  notes?: string[];
+} {
+  const resultIndex = columns.findIndex((column) => column === "Result");
+  const resultOf = (row: (string | number)[]) =>
+    resultIndex >= 0 ? String(row[resultIndex] ?? "") : "";
 
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label="Class">
-        <SelectValue placeholder="Select a class" />
-      </SelectTrigger>
-      <SelectContent>
-        {classes.map((klass) => (
-          <SelectItem key={klass.id} value={klass.id}>
-            {klass.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+  const count = rows.length;
+  const passed = rows.filter((row) => resultOf(row) === "Passed").length;
+  const failed = rows.filter((row) => resultOf(row) === "Failed").length;
+  const withheld = rows.filter((row) => resultOf(row) === "Withheld").length;
+
+  const graded = passed + failed;
+  const passRate =
+    graded > 0 ? `${((passed / graded) * 100).toFixed(1)}%` : "0.0%";
+
+  return {
+    summary: [
+      { label: "Students", value: count },
+      { label: "Passed", value: passed },
+      { label: "Failed", value: failed },
+      { label: "Pass rate", value: passRate },
+    ],
+    notes:
+      withheld > 0
+        ? [
+            `${withheld} result${withheld === 1 ? "" : "s"} withheld and excluded from the pass rate.`,
+          ]
+        : undefined,
+  };
 }

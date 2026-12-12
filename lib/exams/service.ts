@@ -1792,7 +1792,7 @@ export async function getExamReport(
     }
 
     case "results": {
-      const rows = await db
+      const resultRows = await db
         .select({
           studentId: examResults.studentId,
           studentName: students.name,
@@ -1807,25 +1807,76 @@ export async function getExamReport(
         .where(eq(examResults.examId, examId))
         .orderBy(asc(students.name));
 
-      if (rows.length === 0) {
+      if (resultRows.length === 0) {
         throw new ExamServiceError(
           "Results are not published yet — publish them before generating result sheets",
           409
         );
       }
 
+      // Per-session marks so the sheet shows each paper's score separately
+      // (e.g. Grammar → 80, Speaking → 15) alongside the total obtained.
+      const sessionIds = sessionRows.map((session) => session.id);
+      const markRows =
+        sessionIds.length > 0
+          ? await db
+              .select({
+                sessionId: examMarks.sessionId,
+                studentId: examMarks.studentId,
+                marks: examMarks.marks,
+                status: examMarks.status,
+              })
+              .from(examMarks)
+              .where(inArray(examMarks.sessionId, sessionIds))
+          : [];
+
+      const markByStudentSession = new Map(
+        markRows.map((row) => [`${row.studentId}:${row.sessionId}`, row])
+      );
+
+      const formatSessionMark = (
+        mark: { marks: string | null; status: string } | undefined
+      ): string => {
+        if (!mark) return "—";
+        if (mark.status === "absent") return "Absent";
+        if (mark.status === "exempt") return "Exempt";
+        return mark.marks ?? "—";
+      };
+
+      // Grade is only meaningful when the exam defines grade bands; when no
+      // result carries a grade, the column is omitted entirely.
+      const showGrade = resultRows.some(
+        (row) => row.grade !== null && row.grade !== ""
+      );
+
+      const columns = [
+        "Student",
+        "Code",
+        ...sessionRows.map((session) => session.title),
+        "Total Obtained",
+        ...(showGrade ? ["Grade"] : []),
+        "Result",
+      ];
+
       return {
         title: "Result Sheets",
         subtitle: `${baseTitle} · passing ${exam.passingMarks} marks`,
-        columns: ["Student", "Code", "Obtained", "Percent", "Grade", "Result"],
-        rows: rows.map((row) => [
-          row.studentName,
-          row.studentCode ?? "—",
-          isWithheldResult(row) ? "Withheld" : row.obtained,
-          isWithheldResult(row) ? "—" : `${row.percent}%`,
-          row.grade ?? "—",
-          isWithheldResult(row) ? "Withheld" : row.passed ? "Passed" : "Failed",
-        ]),
+        columns,
+        rows: resultRows.map((row) => {
+          const withheld = isWithheldResult(row);
+          return [
+            row.studentName,
+            row.studentCode ?? "—",
+            ...sessionRows.map((session) =>
+              formatSessionMark(
+                markByStudentSession.get(`${row.studentId}:${session.id}`)
+              )
+            ),
+            withheld ? "Withheld" : row.obtained,
+            ...(showGrade ? [row.grade ?? "—"] : []),
+            withheld ? "Withheld" : row.passed ? "Passed" : "Failed",
+          ] as (string | number)[];
+        }),
       };
     }
 
