@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -250,7 +250,7 @@ export default function ReportsClient({ students, classes }: Props) {
   }, [session]);
 
   /* ------------------------------------------------------------------ */
-  /* View state — seeded from the URL so links/refresh keep the report. */
+  /* View state â€” seeded from the URL so links/refresh keep the report. */
   /* ------------------------------------------------------------------ */
   const [view, setView] = useState<ReportView>(() => {
     const value = searchParams.get("view");
@@ -281,35 +281,6 @@ export default function ReportsClient({ students, classes }: Props) {
   const [studentQuery, setStudentQuery] = useState("");
 
   // Keep the address bar in sync (shallow, no server round-trip).
-  useEffect(() => {
-    const params = new URLSearchParams();
-    params.set("view", view);
-    if (view === "attendance") {
-      params.set("preset", preset);
-      if (preset === "custom") {
-        params.set("from", customFrom);
-        params.set("to", customTo);
-      }
-      if (selectedClass !== "all") params.set("classId", selectedClass);
-      if (selectedStudent !== "all") params.set("studentId", selectedStudent);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-    }
-    const query = params.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${query ? `?${query}` : ""}`
-    );
-  }, [
-    view,
-    preset,
-    customFrom,
-    customTo,
-    selectedClass,
-    selectedStudent,
-    statusFilter,
-  ]);
-
   const { from, to } = useMemo(
     () =>
       preset === "custom"
@@ -331,27 +302,55 @@ export default function ReportsClient({ students, classes }: Props) {
     },
   });
 
-  const availableStudents =
-    selectedClass === "all" ? students : (classStudentsQuery.data ?? []);
+  const availableStudents = useMemo(
+    () => (selectedClass === "all" ? students : (classStudentsQuery.data ?? [])),
+    [selectedClass, students, classStudentsQuery.data]
+  );
 
   // If a URL-seeded/student selection is not enrolled in the chosen class,
-  // clear it once the class roster has loaded.
-  useEffect(() => {
-    if (selectedClass === "all" || selectedStudent === "all") return;
-    if (classStudentsQuery.isPending || classStudentsQuery.isError) return;
-    const inClass = (classStudentsQuery.data ?? []).some(
-      (s) => s.id === selectedStudent
-    );
-    if (!inClass) setSelectedStudent("all");
-  }, [
-    selectedClass,
-    selectedStudent,
-    classStudentsQuery.data,
-    classStudentsQuery.isPending,
-    classStudentsQuery.isError,
-  ]);
+  // ignore it once the class roster has loaded (no setState-in-effect).
+  const selectedStudentValid =
+    selectedClass === "all" ||
+    selectedStudent === "all" ||
+    classStudentsQuery.isPending ||
+    classStudentsQuery.isError ||
+    (classStudentsQuery.data ?? []).some((s) => s.id === selectedStudent);
 
-  const selectedStudentData = students.find((s) => s.id === selectedStudent);
+  const effectiveSelectedStudent = selectedStudentValid ? selectedStudent : "all";
+  const selectedStudentData = students.find(
+    (s) => s.id === effectiveSelectedStudent
+  );
+
+  // Keep the address bar in sync (shallow, no server round-trip).
+  useEffect(() => {
+    const params = new URLSearchParams();
+    params.set("view", view);
+    if (view === "attendance") {
+      params.set("preset", preset);
+      if (preset === "custom") {
+        params.set("from", customFrom);
+        params.set("to", customTo);
+      }
+      if (selectedClass !== "all") params.set("classId", selectedClass);
+      if (effectiveSelectedStudent !== "all")
+        params.set("studentId", effectiveSelectedStudent);
+      if (statusFilter !== "all") params.set("status", statusFilter);
+    }
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`
+    );
+  }, [
+    view,
+    preset,
+    customFrom,
+    customTo,
+    selectedClass,
+    effectiveSelectedStudent,
+    statusFilter,
+  ]);
 
   // Client-side filtering so users can find a student quickly among hundreds
   const filteredStudents = useMemo(() => {
@@ -371,7 +370,7 @@ export default function ReportsClient({ students, classes }: Props) {
   const reportQuery = useQuery<ReportData>({
     queryKey: [
       "/api/reports",
-      { from, to, classId: selectedClass, studentId: selectedStudent },
+      { from, to, classId: selectedClass, studentId: effectiveSelectedStudent },
     ],
     enabled: view === "attendance",
     queryFn: async () => {
@@ -381,7 +380,8 @@ export default function ReportsClient({ students, classes }: Props) {
         endDate: to,
       });
       if (selectedClass !== "all") params.set("classId", selectedClass);
-      if (selectedStudent !== "all") params.set("studentId", selectedStudent);
+      if (effectiveSelectedStudent !== "all")
+        params.set("studentId", effectiveSelectedStudent);
 
       const response = await fetch(`/api/reports?${params}`, {
         cache: "no-store",
@@ -403,7 +403,8 @@ export default function ReportsClient({ students, classes }: Props) {
   /* Filters & drill-downs                                              */
   /* ------------------------------------------------------------------ */
   const activeFilterCount =
-    (selectedClass !== "all" ? 1 : 0) + (selectedStudent !== "all" ? 1 : 0);
+    (selectedClass !== "all" ? 1 : 0) +
+    (effectiveSelectedStudent !== "all" ? 1 : 0);
 
   const clearFilters = () => {
     setSelectedClass("all");
@@ -453,97 +454,13 @@ export default function ReportsClient({ students, classes }: Props) {
       { label: "Days with records", value: recordedDays },
     ];
 
-    const notes: string[] = [
-      "Attendance rate counts present and late as attended.",
-    ];
-
-    if (statusFilter !== "all") {
-      notes.push(
-        `Filtered to ${statusFilter} records only — the counts above describe this export, not the full period.`
-      );
-    }
-
-    if (total === 0) {
-      notes.push("No attendance records match the selected filters.");
-    } else {
-      if (attendanceRate >= 95) {
-        notes.push(`Attendance is excellent at ${attendanceRate.toFixed(1)}%.`);
-      } else if (attendanceRate < 75) {
-        notes.push(
-          `Attendance is below 75% (${attendanceRate.toFixed(
-            1
-          )}%) — consider following up with guardians.`
-        );
-      }
-
-      // Top absentees, so an exported sheet highlights who needs follow-up.
-      const absencesByStudent = new Map<
-        string,
-        { name: string; count: number }
-      >();
-      records.forEach((record) => {
-        if (record.status !== "absent") return;
-        const entry = absencesByStudent.get(record.studentId) ?? {
-          name: record.student?.name || "Unknown",
-          count: 0,
-        };
-        entry.count += 1;
-        absencesByStudent.set(record.studentId, entry);
-      });
-
-      const topAbsentees = [...absencesByStudent.values()]
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 3);
-
-      notes.push(
-        topAbsentees.length > 0
-          ? `Most absences: ${topAbsentees
-              .map((student) => `${student.name} (${student.count})`)
-              .join(", ")}.`
-          : "No absences recorded in this range."
-      );
-
-      // Weakest class by attendance rate, when there is more than one class.
-      const classTotals = new Map<
-        string,
-        { name: string; total: number; attended: number }
-      >();
-      records.forEach((record) => {
-        const entry = classTotals.get(record.classId) ?? {
-          name: record.class?.name || "Unknown",
-          total: 0,
-          attended: 0,
-        };
-        entry.total += 1;
-        if (record.status === "present" || record.status === "late") {
-          entry.attended += 1;
-        }
-        classTotals.set(record.classId, entry);
-      });
-
-      const classRates = [...classTotals.values()].filter(
-        (entry) => entry.total > 0
-      );
-      if (classRates.length > 1) {
-        const lowest = classRates.reduce((worst, entry) =>
-          entry.attended / entry.total < worst.attended / worst.total
-            ? entry
-            : worst
-        );
-        notes.push(
-          `Lowest class attendance: ${lowest.name} (${(
-            (lowest.attended / lowest.total) *
-            100
-          ).toFixed(1)}%, ${lowest.attended}/${lowest.total}).`
-        );
-      }
-    }
+    const notes: string[] = [];
 
     const scope = [
       selectedClass !== "all"
         ? classes.find((c) => c.id === selectedClass)?.name
         : null,
-      selectedStudent !== "all" ? selectedStudentData?.name : null,
+      effectiveSelectedStudent !== "all" ? selectedStudentData?.name : null,
     ].filter(Boolean);
 
     const rows = records.map((record) => [
@@ -560,8 +477,8 @@ export default function ReportsClient({ students, classes }: Props) {
       filename: `attendance-report-${reportData.startDate}-to-${reportData.endDate}`,
       title: "Attendance Report",
       subtitle: `${reportData.startDate} to ${reportData.endDate}${
-        scope.length > 0 ? ` · ${scope.join(" · ")}` : ""
-      }${statusFilter !== "all" ? ` · ${statusFilter} only` : ""}`,
+        scope.length > 0 ? ` Â· ${scope.join(" Â· ")}` : ""
+      }${statusFilter !== "all" ? ` Â· ${statusFilter} only` : ""}`,
       summary,
       notes,
       footer: `Generated ${new Date().toLocaleString()}`,
@@ -639,7 +556,7 @@ export default function ReportsClient({ students, classes }: Props) {
               onClick={() => setView(launcher.value)}
               aria-pressed={active}
               className={cn(
-                "group flex items-start gap-3 rounded-lg border bg-card p-4 text-left transition-colors",
+                "group flex cursor-pointer items-start gap-3 rounded-lg border bg-card p-4 text-left transition-colors",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "border-primary/50 bg-primary/5 shadow-sm"
@@ -778,7 +695,7 @@ export default function ReportsClient({ students, classes }: Props) {
                           className="w-full justify-between font-normal"
                         >
                           <span className="truncate">
-                            {selectedStudent === "all" || !selectedStudentData
+                            {effectiveSelectedStudent === "all" || !selectedStudentData
                               ? "All Students"
                               : `${selectedStudentData.name}${
                                   selectedStudentData.studentId
@@ -823,7 +740,7 @@ export default function ReportsClient({ students, classes }: Props) {
                                   <Check
                                     className={cn(
                                       "h-4 w-4 shrink-0",
-                                      selectedStudent === "all"
+                                      effectiveSelectedStudent === "all"
                                         ? "opacity-100"
                                         : "opacity-0"
                                     )}
@@ -846,7 +763,7 @@ export default function ReportsClient({ students, classes }: Props) {
                                   <Check
                                     className={cn(
                                       "h-4 w-4 shrink-0",
-                                      selectedStudent === student.id
+                                      effectiveSelectedStudent === student.id
                                         ? "opacity-100"
                                         : "opacity-0"
                                     )}
@@ -879,12 +796,13 @@ export default function ReportsClient({ students, classes }: Props) {
                             type="button"
                             aria-label="Clear class filter"
                             onClick={() => setSelectedClass("all")}
+                            className="cursor-pointer"
                           >
                             <X className="h-3 w-3" />
                           </button>
                         </Badge>
                       )}
-                      {selectedStudent !== "all" && (
+                      {effectiveSelectedStudent !== "all" && (
                         <Badge variant="secondary" className="gap-1">
                           Student:{" "}
                           {selectedStudentData?.name ?? "selected"}
@@ -892,6 +810,7 @@ export default function ReportsClient({ students, classes }: Props) {
                             type="button"
                             aria-label="Clear student filter"
                             onClick={() => setSelectedStudent("all")}
+                            className="cursor-pointer"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -922,7 +841,7 @@ export default function ReportsClient({ students, classes }: Props) {
 
           {reportData && !initialLoading && (
             <>
-              {/* Clickable summary cards → filtered data table. */}
+              {/* Clickable summary cards â†’ filtered data table. */}
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <DrillCard
                   label="Show every record"
@@ -1170,12 +1089,14 @@ function ReportExportButtons({
           <DropdownMenuLabel>Also export as</DropdownMenuLabel>
           <DropdownMenuGroup>
             <DropdownMenuItem
+              className="cursor-pointer"
               onSelect={() => table && exportToCSVUtil(table)}
             >
               <Download className="mr-2 h-4 w-4" />
               CSV
             </DropdownMenuItem>
             <DropdownMenuItem
+              className="cursor-pointer"
               onSelect={() => table && exportToExcelUtil(table)}
             >
               <Download className="mr-2 h-4 w-4" />
@@ -1206,7 +1127,7 @@ function DrillCard({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="rounded-lg text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:-translate-y-0.5"
+      className="cursor-pointer rounded-lg text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring hover:-translate-y-0.5"
     >
       {children}
     </button>
