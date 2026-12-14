@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { hasRole } from "@/lib/guard";
 import { db } from "@/lib/db";
 import {
+  examMarks,
   examParticipants,
   examSessions,
   examTypes,
@@ -45,6 +46,22 @@ const examColumns = {
   participantCount:
     sql<number>`(select count(*)::int from ${examParticipants} where ${examParticipants.examId} = ${exams.id} and ${examParticipants.status} = 'included')`.as(
       "participant_count"
+    ),
+  activeSessionCount:
+    sql<number>`(select count(*)::int from ${examSessions} where ${examSessions.examId} = ${exams.id} and ${examSessions.status} <> 'cancelled')`.as(
+      "active_session_count"
+    ),
+  placedCount:
+    sql<number>`(select count(*)::int from ${examSessions} where ${examSessions.examId} = ${exams.id} and ${examSessions.status} <> 'cancelled' and ${examSessions.date} is not null and ${examSessions.startTime} is not null and ${examSessions.endTime} is not null)`.as(
+      "placed_count"
+    ),
+  requiredMarkEntries:
+    sql<number>`(select count(*)::int from ${examParticipants} p cross join ${examSessions} s where p.exam_id = ${exams.id} and p.status = 'included' and s.exam_id = ${exams.id} and s.status <> 'cancelled')`.as(
+      "required_mark_entries"
+    ),
+  recordedMarkEntries:
+    sql<number>`(select count(*)::int from ${examMarks} m inner join ${examParticipants} p on p.student_id = m.student_id and p.exam_id = ${exams.id} and p.status = 'included' inner join ${examSessions} s on s.id = m.session_id and s.exam_id = ${exams.id} and s.status <> 'cancelled' where (m.status in ('absent', 'exempt')) or (m.status = 'present' and m.marks is not null))`.as(
+      "recorded_mark_entries"
     ),
 };
 

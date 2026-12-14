@@ -14,6 +14,10 @@ export type ExamWithDetails = Omit<Exam, "createdAt" | "updatedAt" | "resultsPub
   createdByName: string;
   sessionCount: number;
   participantCount: number;
+  activeSessionCount: number;
+  placedCount: number;
+  requiredMarkEntries: number;
+  recordedMarkEntries: number;
   createdAt: string;
   updatedAt: string;
   resultsPublishedAt: string | null;
@@ -36,6 +40,10 @@ export type ExamDetail = Omit<
   createdByName: string;
   includedCount: number;
   sessionCount: number;
+  activeSessionCount: number;
+  placedCount: number;
+  requiredMarkEntries: number;
+  recordedMarkEntries: number;
   createdAt: string;
   updatedAt: string;
   resultsPublishedAt: string | null;
@@ -155,7 +163,7 @@ export interface MarksGridData {
   };
   exam: {
     totalMarks: number;
-    passingMarks: number;
+    passPercent: number;
     gradeBands: { label: string; minPercent: number }[] | null;
     resultsPublished: boolean;
   };
@@ -177,10 +185,12 @@ export interface ExamResultRow {
   fatherName: string;
   studentCode: string | null;
   obtained: string;
+  totalMarks: string;
   percent: string;
   grade: string | null;
   passed: boolean;
   totalSessions: number;
+  scoredSessions: number;
   absentSessions: number;
   publishedAt: string;
 }

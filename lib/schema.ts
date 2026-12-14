@@ -855,8 +855,11 @@ export const exams = pgTable(
     endDate: date("end_date").notNull(),
     // Default per-session maximum; a session may override it (maxMarks).
     totalMarks: integer("total_marks").notNull().default(100),
-    passingMarks: integer("passing_marks").notNull(),
-    // Optional grade bands; NULL = pass/fail only.
+    // Overall pass threshold as a percentage of the scored papers. Compared
+    // against the computed result percentage, so it stays correct regardless
+    // of how many papers the exam has (plan §3.1, revised pass model).
+    passPercent: integer("pass_percent").notNull().default(50),
+    // Optional grade bands; NULL = pass/fail only. Stored highest-first.
     gradeBands: jsonb("grade_bands"),
     // draft | scheduled | ongoing | completed | cancelled
     status: varchar("status").notNull().default("draft"),
@@ -919,7 +922,8 @@ export const examSessions = pgTable(
     }),
     // NULL → inherit exam.totalMarks.
     maxMarks: integer("max_marks"),
-    // unscheduled | scheduled | completed | cancelled
+    // unscheduled | scheduled | cancelled (a paper's result state lives on
+    // the exam, not the session)
     status: varchar("status").notNull().default("unscheduled"),
     notes: text("notes"),
     createdAt: timestamp("created_at")
@@ -1039,11 +1043,18 @@ export const examResults = pgTable(
       .references(() => students.id, { onDelete: "cascade" }),
     // Sum of session marks; absent/exempt sessions are excluded.
     obtained: decimal("obtained", { precision: 7, scale: 2 }).notNull(),
+    // Sum of effective maxima for the papers that counted, so the UI can
+    // show "obtained / total" without re-querying the timetable.
+    totalMarks: decimal("total_marks", { precision: 7, scale: 2 })
+      .notNull()
+      .default("0.00"),
     percent: decimal("percent", { precision: 5, scale: 2 }).notNull(),
     // From exam.gradeBands; NULL when bands are undefined.
     grade: text("grade"),
     passed: boolean("passed").notNull(),
     totalSessions: integer("total_sessions").notNull(),
+    // Papers that counted toward the percentage (present + marked).
+    scoredSessions: integer("scored_sessions").notNull().default(0),
     // Drives the "result withheld" display when every session was missed.
     absentSessions: integer("absent_sessions").notNull(),
     publishedAt: timestamp("published_at").notNull(),
@@ -1734,7 +1745,6 @@ export type ExamStatus = (typeof EXAM_STATUSES)[number];
 export const EXAM_SESSION_STATUSES = [
   "unscheduled",
   "scheduled",
-  "completed",
   "cancelled",
 ] as const;
 export type ExamSessionStatus = (typeof EXAM_SESSION_STATUSES)[number];
@@ -1875,15 +1885,21 @@ const examBaseSchema = createInsertSchema(exams, {
       (value) => Number.isInteger(value) && value >= 1 && value <= 10000,
       "Total marks must be a whole number between 1 and 10000"
     ),
-  passingMarks: (schema) =>
+  passPercent: (schema) =>
     schema.refine(
-      (value) => Number.isInteger(value) && value >= 0 && value <= 10000,
-      "Passing marks must be a whole number between 0 and 10000"
+      (value) => Number.isInteger(value) && value >= 0 && value <= 100,
+      "Pass percentage must be a whole number between 0 and 100"
     ),
   gradeBands: () =>
     gradeBandSchema
       .array()
       .max(12, "At most 12 grade bands are supported")
+      // Store bands highest-first so grade selection is deterministic even
+      // when the admin enters them out of order (defence in depth: the pure
+      // selector also sorts).
+      .transform((bands) =>
+        [...bands].sort((a, b) => b.minPercent - a.minPercent)
+      )
       .nullable()
       .optional(),
 }).omit({
@@ -1905,18 +1921,6 @@ export const insertExamSchema = examBaseSchema.superRefine((data, ctx) => {
         code: z.ZodIssueCode.custom,
         path: ["endDate"],
         message: "End date must be on or after the start date",
-      });
-    }
-
-    if (
-      typeof data.passingMarks === "number" &&
-      typeof data.totalMarks === "number" &&
-      data.passingMarks > data.totalMarks
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["passingMarks"],
-        message: "Passing marks cannot exceed the total marks",
       });
     }
 
@@ -2238,6 +2242,14 @@ export type ExamWithDetails = Exam & {
   createdByName: string;
   sessionCount: number;
   participantCount: number;
+  /** Non-cancelled papers. */
+  activeSessionCount: number;
+  /** Non-cancelled papers with a date and both times set. */
+  placedCount: number;
+  /** Included participant × non-cancelled paper pairs. */
+  requiredMarkEntries: number;
+  /** Pairs that already have a marks value or absent/exempt status. */
+  recordedMarkEntries: number;
 };
 
 export type InsertExamSession = z.infer<typeof insertExamSessionSchema>;

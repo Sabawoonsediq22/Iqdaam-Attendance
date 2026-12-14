@@ -11,7 +11,8 @@
  * - a student whose every session is absent/exempt gets a WITHHELD result:
  *   stored with zeros, `passed = false`, `grade = null` — never rendered
  *   as a failing score.
- * - the pass boundary is inclusive: obtained == passingMarks passes.
+ * - the pass boundary is inclusive: the computed percentage >= examPassPercent
+ *   passes (an overall percentage keeps the rule correct for any paper count).
  */
 
 /** BigInt helpers mirroring lib/finance.ts (decimal(6,2)/percent(5,2)). */
@@ -62,14 +63,21 @@ export function effectiveMaxMarks(session: { maxMarks: number | null }, examTota
   return session.maxMarks ?? examTotalMarks;
 }
 
-/** First grade band whose minPercent ≤ percent, in stored order (§11.2). */
+/** Grade bands ordered highest-first, regardless of entry order. */
+export function sortGradeBands<T extends { label: string; minPercent: number }>(
+  gradeBands: T[] | null | undefined
+): T[] {
+  return gradeBands ? [...gradeBands].sort((a, b) => b.minPercent - a.minPercent) : [];
+}
+
+/** Highest band whose minPercent ≤ percent (§11.2). */
 export function selectGrade(
   percent: string,
   gradeBands: { label: string; minPercent: number }[] | null | undefined
 ): string | null {
   if (!gradeBands || gradeBands.length === 0) return null;
   const percentCents = toCents(percent);
-  for (const band of gradeBands) {
+  for (const band of sortGradeBands(gradeBands)) {
     if (percentCents >= toCents(String(band.minPercent))) return band.label;
   }
   return null;
@@ -87,7 +95,8 @@ export interface ResultInput {
   rows: ResultInputRow[];
   /** sessionId → effective max marks (session.maxMarks ?? exam.totalMarks). */
   maxMarksBySession: Record<string, number>;
-  examPassingMarks: number;
+  /** Overall pass threshold percentage (0–100). */
+  examPassPercent: number;
   gradeBands: { label: string; minPercent: number }[] | null | undefined;
   totalSessions: number;
 }
@@ -95,10 +104,14 @@ export interface ResultInput {
 export interface ComputedResult {
   studentId: string;
   obtained: string;
+  /** Sum of effective maxima for the papers that counted. */
+  totalMarks: string;
   percent: string;
   grade: string | null;
   passed: boolean;
   totalSessions: number;
+  /** Papers that counted toward the percentage (present + marked). */
+  scoredSessions: number;
   absentSessions: number;
   /** True when every session was absent/exempt — render as "Withheld". */
   withheld: boolean;
@@ -131,13 +144,15 @@ export function computeExamResult(input: ResultInput): ComputedResult {
   return {
     studentId: input.studentId,
     obtained,
+    totalMarks: fromCents(denominatorCents),
     percent,
     grade: withheld ? null : selectGrade(percent, input.gradeBands),
     passed:
       !withheld &&
       input.totalSessions > 0 &&
-      obtainedCents >= toCents(String(input.examPassingMarks)),
+      toCents(percent) >= toCents(String(input.examPassPercent)),
     totalSessions: input.totalSessions,
+    scoredSessions: scored.length,
     absentSessions,
     withheld,
   };

@@ -59,7 +59,7 @@ export type ExamFormValues = Pick<
   | "startDate"
   | "endDate"
   | "totalMarks"
-  | "passingMarks"
+  | "passPercent"
   | "gradeBands"
 >;
 
@@ -88,7 +88,7 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
       startDate: todayIsoDate(),
       endDate: addDaysIso(todayIsoDate(), 7),
       totalMarks: 100,
-      passingMarks: 50,
+      passPercent: 50,
       gradeBands: [],
     },
   });
@@ -110,7 +110,7 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
         startDate: exam.startDate,
         endDate: exam.endDate,
         totalMarks: exam.totalMarks,
-        passingMarks: exam.passingMarks,
+        passPercent: exam.passPercent,
         gradeBands: (exam.gradeBands as GradeBand[] | null) ?? [],
       });
     } else {
@@ -123,7 +123,7 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
         startDate: todayIsoDate(),
         endDate: addDaysIso(todayIsoDate(), 7),
         totalMarks: 100,
-        passingMarks: 50,
+        passPercent: 50,
         gradeBands: [],
       });
     }
@@ -355,7 +355,7 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
                 name="totalMarks"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Total Marks (per paper)</FormLabel>
+                    <FormLabel>Default Marks per Paper</FormLabel>
                     <FormControl>
                       <Input
                         type="number"
@@ -375,14 +375,16 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
               />
               <FormField
                 control={form.control}
-                name="passingMarks"
+                name="passPercent"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Passing Marks</FormLabel>
+                    <FormLabel>Overall Pass Percentage</FormLabel>
                     <FormControl>
                       <Input
                         type="number"
                         min="0"
+                        max="100"
+                        step="1"
                         {...field}
                         value={field.value ?? ""}
                         onChange={(e) =>
@@ -392,6 +394,10 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
                         }
                       />
                     </FormControl>
+                    <p className="text-xs text-muted-foreground">
+                      A student passes when their overall percentage across
+                      scored papers reaches this value.
+                    </p>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -413,8 +419,8 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Leave empty for pass/fail results only. Bands need descending
-                minimums at result time, e.g. A ≥ 90, B ≥ 80.
+                Leave empty for pass/fail results only. Bands are sorted
+                automatically (highest minimum first), e.g. A ≥ 90, B ≥ 80.
               </p>
               {fields.length > 0 && (
                 <div className="space-y-2">

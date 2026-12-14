@@ -433,7 +433,7 @@ function MarksGridEditor({
       </div>
       <p className="text-xs text-muted-foreground">
         <Label className="text-xs font-normal text-muted-foreground">
-          Passing threshold: {grid.exam.passingMarks} marks. Publication
+          Pass threshold: {grid.exam.passPercent}% overall. Publication
           requires every row ready for every paper.
         </Label>
       </p>

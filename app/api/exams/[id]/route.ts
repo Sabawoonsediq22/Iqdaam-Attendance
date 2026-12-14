@@ -75,6 +75,22 @@ export async function GET(
           sql<number>`(select count(*)::int from ${examSessions} where ${examSessions.examId} = ${exams.id})`.as(
             "session_count"
           ),
+        activeSessionCount:
+          sql<number>`(select count(*)::int from ${examSessions} where ${examSessions.examId} = ${exams.id} and ${examSessions.status} <> 'cancelled')`.as(
+            "active_session_count"
+          ),
+        placedCount:
+          sql<number>`(select count(*)::int from ${examSessions} where ${examSessions.examId} = ${exams.id} and ${examSessions.status} <> 'cancelled' and ${examSessions.date} is not null and ${examSessions.startTime} is not null and ${examSessions.endTime} is not null)`.as(
+            "placed_count"
+          ),
+        requiredMarkEntries:
+          sql<number>`(select count(*)::int from ${examParticipants} p cross join ${examSessions} s where p.exam_id = ${exams.id} and p.status = 'included' and s.exam_id = ${exams.id} and s.status <> 'cancelled')`.as(
+            "required_mark_entries"
+          ),
+        recordedMarkEntries:
+          sql<number>`(select count(*)::int from ${examMarks} m inner join ${examParticipants} p on p.student_id = m.student_id and p.exam_id = ${exams.id} and p.status = 'included' inner join ${examSessions} s on s.id = m.session_id and s.exam_id = ${exams.id} and s.status <> 'cancelled' where (m.status in ('absent', 'exempt')) or (m.status = 'present' and m.marks is not null))`.as(
+            "recorded_mark_entries"
+          ),
       })
       .from(exams)
       .innerJoin(examTypes, eq(exams.examTypeId, examTypes.id))
@@ -252,13 +268,13 @@ export async function PATCH(
     // changing them would silently invalidate published results. Everything
     // else (title, term, description, program) stays editable.
     if (existing.resultsPublishedAt) {
-      const locked = ["totalMarks", "passingMarks", "gradeBands"] as const;
+      const locked = ["totalMarks", "passPercent", "gradeBands"] as const;
       const attempted = locked.filter((key) => data[key] !== undefined);
       if (attempted.length > 0) {
         return NextResponse.json(
           {
             error:
-              "Results are published for this exam — total marks, passing marks, and grade bands can no longer change. Use the results correction flow instead.",
+              "Results are published for this exam — total marks, pass percentage, and grade bands can no longer change. Use the results correction flow instead.",
           },
           { status: 409 }
         );
@@ -267,15 +283,6 @@ export async function PATCH(
 
     // Cross-field checks against the EFFECTIVE row (a partial body alone
     // cannot validate them — see updateExamSchema).
-    const effectiveTotalMarks = data.totalMarks ?? existing.totalMarks;
-    const effectivePassingMarks = data.passingMarks ?? existing.passingMarks;
-    if (effectivePassingMarks > effectiveTotalMarks) {
-      return NextResponse.json(
-        { error: "Passing marks cannot exceed the total marks" },
-        { status: 400 }
-      );
-    }
-
     const effectiveStartDate = data.startDate ?? existing.startDate;
     const effectiveEndDate = data.endDate ?? existing.endDate;
     if (effectiveEndDate < effectiveStartDate) {
@@ -380,8 +387,8 @@ export async function PATCH(
           ...(data.totalMarks !== undefined
             ? { totalMarks: data.totalMarks }
             : {}),
-          ...(data.passingMarks !== undefined
-            ? { passingMarks: data.passingMarks }
+          ...(data.passPercent !== undefined
+            ? { passPercent: data.passPercent }
             : {}),
           ...(data.gradeBands !== undefined
             ? { gradeBands: data.gradeBands ?? null }

@@ -651,8 +651,8 @@ export async function buildSchedulingContext(
   // ── Locked placements ────────────────────────────────────────────────────
   const locked: LockedPlacement[] = [];
 
-  // This exam's pinned sessions: any entered marks or a completed session
-  // makes the slot immovable (plan §5.1 regeneration rules).
+  // This exam's pinned sessions: any entered marks makes the slot immovable
+  // (plan §5.1 regeneration rules).
   const markedSessionIds =
     sessionRows.length > 0
       ? new Set(
@@ -667,9 +667,7 @@ export async function buildSchedulingContext(
       : new Set<string>();
 
   for (const row of sessionRows) {
-    const isPinned =
-      markedSessionIds.has(row.id) || row.status === "completed";
-    if (!isPinned) continue;
+    if (!markedSessionIds.has(row.id)) continue;
     if (!row.date || !row.startTime || !row.endTime) continue;
     const start = parseTime(row.startTime);
     const end = parseTime(row.endTime);
@@ -819,7 +817,7 @@ export interface MarksGridData {
   };
   exam: {
     totalMarks: number;
-    passingMarks: number;
+    passPercent: number;
     gradeBands: { label: string; minPercent: number }[] | null;
     resultsPublished: boolean;
   };
@@ -855,10 +853,12 @@ export interface ExamResultRow {
   fatherName: string;
   studentCode: string | null;
   obtained: string;
+  totalMarks: string;
   percent: string;
   grade: string | null;
   passed: boolean;
   totalSessions: number;
+  scoredSessions: number;
   absentSessions: number;
   publishedAt: string;
 }
@@ -869,7 +869,7 @@ const examMarksContextColumns = {
   title: exams.title,
   status: exams.status,
   totalMarks: exams.totalMarks,
-  passingMarks: exams.passingMarks,
+  passPercent: exams.passPercent,
   gradeBands: exams.gradeBands,
   resultsPublishedAt: exams.resultsPublishedAt,
   startDate: exams.startDate,
@@ -881,7 +881,7 @@ type ExamMarksContextRow = {
   title: string;
   status: string;
   totalMarks: number;
-  passingMarks: number;
+  passPercent: number;
   gradeBands: unknown;
   resultsPublishedAt: Date | null;
   startDate: string;
@@ -987,7 +987,7 @@ export async function getExamMarksGrid(
     },
     exam: {
       totalMarks: exam.totalMarks,
-      passingMarks: exam.passingMarks,
+      passPercent: exam.passPercent,
       gradeBands: (exam.gradeBands as MarksGridData["exam"]["gradeBands"]) ?? null,
       resultsPublished: exam.resultsPublishedAt !== null,
     },
@@ -1136,7 +1136,7 @@ async function computeAndUpsertResult(
     studentId,
     rows,
     maxMarksBySession,
-    examPassingMarks: exam.passingMarks,
+    examPassPercent: exam.passPercent,
     gradeBands: (exam.gradeBands as { label: string; minPercent: number }[] | null) ?? null,
     totalSessions: sessionRows.length,
   });
@@ -1148,10 +1148,12 @@ async function computeAndUpsertResult(
       examId: exam.id,
       studentId,
       obtained: computed.obtained,
+      totalMarks: computed.totalMarks,
       percent: computed.percent,
       grade: computed.grade,
       passed: computed.passed,
       totalSessions: computed.totalSessions,
+      scoredSessions: computed.scoredSessions,
       absentSessions: computed.absentSessions,
       publishedAt: now,
       publishedBy,
@@ -1160,10 +1162,12 @@ async function computeAndUpsertResult(
       target: [examResults.examId, examResults.studentId],
       set: {
         obtained: computed.obtained,
+        totalMarks: computed.totalMarks,
         percent: computed.percent,
         grade: computed.grade,
         passed: computed.passed,
         totalSessions: computed.totalSessions,
+        scoredSessions: computed.scoredSessions,
         absentSessions: computed.absentSessions,
         publishedAt: now,
         publishedBy,
@@ -1497,10 +1501,12 @@ export async function getExamResults(examId: string): Promise<ExamResultRow[]> {
       fatherName: students.fatherName,
       studentCode: students.studentId,
       obtained: examResults.obtained,
+      totalMarks: examResults.totalMarks,
       percent: examResults.percent,
       grade: examResults.grade,
       passed: examResults.passed,
       totalSessions: examResults.totalSessions,
+      scoredSessions: examResults.scoredSessions,
       absentSessions: examResults.absentSessions,
       publishedAt: examResults.publishedAt,
     })
@@ -1798,6 +1804,7 @@ export async function getExamReport(
           studentName: students.name,
           studentCode: students.studentId,
           obtained: examResults.obtained,
+          totalMarks: examResults.totalMarks,
           percent: examResults.percent,
           grade: examResults.grade,
           passed: examResults.passed,
@@ -1860,7 +1867,7 @@ export async function getExamReport(
 
       return {
         title: "Result Sheets",
-        subtitle: `${baseTitle} · passing ${exam.passingMarks} marks`,
+        subtitle: `${baseTitle} · passing ${exam.passPercent}%`,
         columns,
         rows: resultRows.map((row) => {
           const withheld = isWithheldResult(row);
@@ -1872,7 +1879,7 @@ export async function getExamReport(
                 markByStudentSession.get(`${row.studentId}:${session.id}`)
               )
             ),
-            withheld ? "Withheld" : row.obtained,
+            withheld ? "Withheld" : `${row.obtained} / ${row.totalMarks}`,
             ...(showGrade ? [row.grade ?? "—"] : []),
             withheld ? "Withheld" : row.passed ? "Passed" : "Failed",
           ] as (string | number)[];
@@ -2120,10 +2127,12 @@ export async function correctExamResult(
       fatherName: student?.fatherName ?? "",
       studentCode: student?.studentCode ?? null,
       obtained: computed.obtained,
+      totalMarks: computed.totalMarks,
       percent: computed.percent,
       grade: computed.grade,
       passed: computed.passed,
       totalSessions: computed.totalSessions,
+      scoredSessions: computed.scoredSessions,
       absentSessions: computed.absentSessions,
       publishedAt: now.toISOString(),
     };

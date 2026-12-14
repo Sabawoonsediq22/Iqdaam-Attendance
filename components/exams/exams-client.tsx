@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -49,7 +50,9 @@ import { usePrograms } from "@/hooks/use-programs";
 import { useExamTypes } from "@/hooks/use-exam-types";
 import { EXAM_STATUSES } from "@/lib/schema";
 import { formatIsoDate } from "@/lib/dates";
+import { examReadiness, type ExamReadinessStep } from "@/lib/exams/readiness";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 const SORT_OPTIONS = [
@@ -67,19 +70,77 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+/** One concise next action per readiness step, for the list column. */
+const NEXT_STEP_LABELS: Record<ExamReadinessStep, string> = {
+  cancelled: "—",
+  papers: "Add papers",
+  participants: "Add participants",
+  timetable: "Place papers",
+  marks: "Enter marks",
+  start: "Start exam",
+  publish: "Publish results",
+  done: "Complete",
+};
+
 export function ExamsClient() {
-  const [search, setSearch] = useState("");
-  const [programId, setProgramId] = useState("all");
-  const [examTypeId, setExamTypeId] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [sortValue, setSortValue] = useState("startDate:desc");
-  const [page, setPage] = useState(1);
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+
+  // Filters and page live in the URL so returning from an exam restores the
+  // exact list view (the detail back link carries this location).
+  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
+  const [programId, setProgramId] = useState(
+    () => searchParams.get("programId") ?? "all"
+  );
+  const [examTypeId, setExamTypeId] = useState(
+    () => searchParams.get("examTypeId") ?? "all"
+  );
+  const [status, setStatus] = useState(
+    () => searchParams.get("status") ?? "all"
+  );
+  const [sortValue, setSortValue] = useState(() => {
+    const value = searchParams.get("sort") ?? "";
+    return SORT_OPTIONS.some((option) => option.value === value)
+      ? value
+      : "startDate:desc";
+  });
+  const [page, setPage] = useState(() => {
+    const value = Number(searchParams.get("page"));
+    return Number.isInteger(value) && value > 0 ? value : 1;
+  });
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingExam, setEditingExam] = useState<ExamFormValues | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExamWithDetails | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+
+  // Keep the URL in step with the view without adding history entries.
+  // Native replaceState is integrated with the App Router, so the address
+  // stays shareable/refresh-safe without triggering a server navigation.
+  const viewQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    if (programId !== "all") params.set("programId", programId);
+    if (examTypeId !== "all") params.set("examTypeId", examTypeId);
+    if (status !== "all") params.set("status", status);
+    if (sortValue !== "startDate:desc") params.set("sort", sortValue);
+    if (page > 1) params.set("page", String(page));
+    return params.toString();
+  }, [search, programId, examTypeId, status, sortValue, page]);
+
+  useEffect(() => {
+    window.history.replaceState(
+      null,
+      "",
+      viewQuery ? `${pathname}?${viewQuery}` : pathname
+    );
+  }, [viewQuery, pathname]);
+
+  // Build the back link from the same state the URL mirrors, so the origin
+  // never lags behind a just-typed filter.
+  const origin = viewQuery ? `${pathname}?${viewQuery}` : pathname;
+  const fromLink = `?from=${encodeURIComponent(origin)}`;
 
   const [sort, order] = sortValue.split(":");
 
@@ -147,16 +208,16 @@ export function ExamsClient() {
     <div className="flex flex-col gap-4" data-testid="exams-page">
       <OfflineIndicator />
       <PageHeader
-        description="Create exams, build exam papers, and generate conflict-free timetables."
+        description="Plan exams, place papers, record marks, and publish results."
         actions={
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="ml-auto flex items-center gap-2">
             <Button
-              variant="outline"
+              variant="ghost"
               onClick={() => setSetupOpen(true)}
               data-testid="button-exam-setup"
             >
               <Settings2 className="h-4 w-4" />
-              Exam Setup
+              Setup
             </Button>
             <Button
               onClick={() => {
@@ -173,18 +234,18 @@ export function ExamsClient() {
       />
 
       {/* Toolbar: search + filters */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:flex-wrap sm:items-center sm:p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <SearchInput
           value={search}
           onChange={(value) => updateFilter("search", value)}
-          placeholder="Search exams or terms..."
+          placeholder="Search exams..."
         />
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <Select
             value={programId}
             onValueChange={(value) => updateFilter("programId", value)}
           >
-            <SelectTrigger className="w-full sm:w-44">
+            <SelectTrigger className="w-full sm:w-40">
               <SelectValue placeholder="Program" />
             </SelectTrigger>
             <SelectContent>
@@ -192,22 +253,6 @@ export function ExamsClient() {
               {programs.map((program) => (
                 <SelectItem key={program.id} value={program.id}>
                   {program.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={examTypeId}
-            onValueChange={(value) => updateFilter("examTypeId", value)}
-          >
-            <SelectTrigger className="w-full sm:w-40">
-              <SelectValue placeholder="Type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All types</SelectItem>
-              {examTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id}>
-                  {type.name}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -228,8 +273,24 @@ export function ExamsClient() {
               ))}
             </SelectContent>
           </Select>
+          <Select
+            value={examTypeId}
+            onValueChange={(value) => updateFilter("examTypeId", value)}
+          >
+            <SelectTrigger className="w-full sm:w-36">
+              <SelectValue placeholder="Type" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All types</SelectItem>
+              {examTypes.map((type) => (
+                <SelectItem key={type.id} value={type.id}>
+                  {type.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={sortValue} onValueChange={setSortValue}>
-            <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-52">
+            <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-48">
               <SelectValue placeholder="Sort" />
             </SelectTrigger>
             <SelectContent>
@@ -243,11 +304,11 @@ export function ExamsClient() {
         </div>
       </div>
 
-      {/* Summary cards */}
+      {/* Summary */}
       {stats && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatsCard
-            title="Total Exams"
+            title="Total"
             value={stats.total}
             icon={Trophy}
             tone="primary"
@@ -258,10 +319,10 @@ export function ExamsClient() {
             value={stats.draft}
             icon={ClipboardList}
             tone="info"
-            description="Being prepared"
+            description="Being set up"
           />
           <StatsCard
-            title="Scheduled / Ongoing"
+            title="In progress"
             value={stats.scheduled + stats.ongoing}
             icon={CalendarRange}
             tone="warning"
@@ -272,7 +333,7 @@ export function ExamsClient() {
             value={stats.completed}
             icon={BookOpenCheck}
             tone="success"
-            description="Results lifecycle finished"
+            description="Finished"
           />
         </div>
       )}
@@ -309,106 +370,109 @@ export function ExamsClient() {
         <div className="flex flex-col gap-3" data-testid="exams-list">
           {/* Mobile: compact cards */}
           <div className="flex flex-col gap-3 sm:hidden">
-            {exams.map((exam) => (
-              <div
-                key={exam.id}
-                className="rounded-xl border bg-card p-4"
-                data-testid={`exam-card-${exam.id}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <Link
-                    href={`/exams/${exam.id}?origin=/exams`}
-                    className="min-w-0 flex-1 font-medium leading-snug hover:underline"
-                    data-testid={`exam-card-title-${exam.id}`}
-                  >
-                    {exam.title}
-                  </Link>
-                  <ExamStatusBadge status={exam.status} />
+            {exams.map((exam) => {
+              const { step } = examReadiness({
+                status: exam.status,
+                resultsPublished: Boolean(exam.resultsPublishedAt),
+                activeSessionCount: exam.activeSessionCount,
+                placedCount: exam.placedCount,
+                participantCount: exam.participantCount,
+                requiredMarkEntries: exam.requiredMarkEntries,
+                recordedMarkEntries: exam.recordedMarkEntries,
+              });
+              return (
+                <div
+                  key={exam.id}
+                  className="rounded-xl border bg-card p-4"
+                  data-testid={`exam-card-${exam.id}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/exams/${exam.id}${fromLink}`}
+                        className="block truncate font-medium hover:underline"
+                        data-testid={`exam-card-title-${exam.id}`}
+                      >
+                        {exam.title}
+                      </Link>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {[exam.examType, exam.program].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <ExamStatusBadge status={exam.status} />
+                  </div>
+
+                  <div className="mt-3 space-y-1 text-sm text-muted-foreground">
+                    <p>
+                      {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
+                    </p>
+                    <p className="text-xs">
+                      {exam.sessionCount} paper{exam.sessionCount === 1 ? "" : "s"}
+                      {" · "}
+                      {exam.participantCount} student
+                      {exam.participantCount === 1 ? "" : "s"}
+                    </p>
+                  </div>
+
+                  {step !== "done" && step !== "cancelled" ? (
+                    <p className="mt-3 text-sm">
+                      <span className="text-muted-foreground">Next: </span>
+                      <span className="font-medium text-foreground">
+                        {NEXT_STEP_LABELS[step]}
+                      </span>
+                    </p>
+                  ) : step === "done" ? (
+                    <p className="mt-3 text-sm text-muted-foreground">All set</p>
+                  ) : null}
+
+                  <div className="mt-3 flex items-center justify-end gap-1 border-t pt-2">
+                    <Button size="icon" variant="ghost" asChild aria-label={`View ${exam.title}`}>
+                      <Link href={`/exams/${exam.id}${fromLink}`}>
+                        <Eye className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Edit ${exam.title}`}
+                      disabled={exam.status === "cancelled"}
+                      onClick={() => {
+                        setEditingExam({
+                          id: exam.id,
+                          title: exam.title,
+                          examTypeId: exam.examTypeId,
+                          programId: exam.programId,
+                          term: exam.term,
+                          description: exam.description,
+                          startDate: exam.startDate,
+                          endDate: exam.endDate,
+                          totalMarks: exam.totalMarks,
+                          passPercent: exam.passPercent,
+                          gradeBands: exam.gradeBands,
+                        });
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Delete ${exam.title}`}
+                      disabled={exam.status !== "draft"}
+                      title={
+                        exam.status !== "draft"
+                          ? "Only draft exams can be deleted — cancel instead"
+                          : "Delete exam"
+                      }
+                      onClick={() => setDeleteTarget(exam)}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <span>{exam.examType}</span>
-                  {exam.program && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="truncate">{exam.program}</span>
-                    </>
-                  )}
-                  {exam.term && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{exam.term}</span>
-                    </>
-                  )}
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                  <span className="inline-flex items-center gap-1">
-                    <CalendarRange className="h-3.5 w-3.5" />
-                    {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
-                  </span>
-                  <span aria-hidden>·</span>
-                  <span>
-                    {exam.sessionCount} session
-                    {exam.sessionCount === 1 ? "" : "s"}
-                  </span>
-                  {exam.participantCount > 0 && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>{exam.participantCount} students</span>
-                    </>
-                  )}
-                </div>
-                <div className="mt-3 flex items-center justify-end gap-1 border-t pt-2">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    asChild
-                    aria-label={`View ${exam.title}`}
-                  >
-                    <Link href={`/exams/${exam.id}?origin=/exams`}>
-                      <Eye className="h-4 w-4" />
-                    </Link>
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Edit ${exam.title}`}
-                    disabled={exam.status === "cancelled"}
-                    onClick={() => {
-                      setEditingExam({
-                        id: exam.id,
-                        title: exam.title,
-                        examTypeId: exam.examTypeId,
-                        programId: exam.programId,
-                        term: exam.term,
-                        description: exam.description,
-                        startDate: exam.startDate,
-                        endDate: exam.endDate,
-                        totalMarks: exam.totalMarks,
-                        passingMarks: exam.passingMarks,
-                        gradeBands: exam.gradeBands,
-                      });
-                      setFormOpen(true);
-                    }}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Delete ${exam.title}`}
-                    disabled={exam.status !== "draft"}
-                    title={
-                      exam.status !== "draft"
-                        ? "Only draft exams can be deleted — cancel instead"
-                        : "Delete exam"
-                    }
-                    onClick={() => setDeleteTarget(exam)}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* sm+: full table */}
@@ -417,62 +481,51 @@ export function ExamsClient() {
             <TableHeader>
               <TableRow>
                 <TableHead>Exam</TableHead>
-                <TableHead className="hidden md:table-cell">Type</TableHead>
-                <TableHead className="hidden lg:table-cell">Program</TableHead>
-                <TableHead className="hidden sm:table-cell">Window</TableHead>
-                <TableHead className="hidden xl:table-cell">Marks</TableHead>
+                <TableHead className="hidden md:table-cell">Window</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="hidden sm:table-cell">Sessions</TableHead>
+                <TableHead className="hidden lg:table-cell">Next step</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {exams.map((exam) => (
+              {exams.map((exam) => {
+                const { step } = examReadiness({
+                  status: exam.status,
+                  resultsPublished: Boolean(exam.resultsPublishedAt),
+                  activeSessionCount: exam.activeSessionCount,
+                  placedCount: exam.placedCount,
+                  participantCount: exam.participantCount,
+                  requiredMarkEntries: exam.requiredMarkEntries,
+                  recordedMarkEntries: exam.recordedMarkEntries,
+                });
+                return (
                 <TableRow key={exam.id} data-testid={`exam-row-${exam.id}`}>
-                  <TableCell className="max-w-[220px]">
+                  <TableCell className="max-w-[280px]">
                     <Link
-                      href={`/exams/${exam.id}?origin=/exams`}
+                      href={`/exams/${exam.id}${fromLink}`}
                       className="block truncate font-medium hover:underline"
                       data-testid={`exam-title-${exam.id}`}
                     >
                       {exam.title}
                     </Link>
-                    {exam.term && (
-                      <span className="text-xs text-muted-foreground">
-                        {exam.term}
-                      </span>
-                    )}
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {[exam.examType, exam.program, exam.term].filter(Boolean).join(" · ")}
+                    </div>
+                    <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+                      {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
+                    </div>
                   </TableCell>
-                  <TableCell className="hidden md:table-cell">
+                  <TableCell className="hidden whitespace-nowrap md:table-cell">
                     <span className="text-sm text-muted-foreground">
-                      {exam.examType}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden max-w-[160px] truncate lg:table-cell">
-                    <span className="text-sm text-muted-foreground">
-                      {exam.program ?? "—"}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden whitespace-nowrap sm:table-cell">
-                    <span className="text-sm text-muted-foreground">
-                      {formatIsoDate(exam.startDate)} →{" "}
-                      {formatIsoDate(exam.endDate)}
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden xl:table-cell">
-                    <span className="text-sm text-muted-foreground">
-                      Pass {exam.passingMarks}/{exam.totalMarks}
+                      {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
                     </span>
                   </TableCell>
                   <TableCell>
                     <ExamStatusBadge status={exam.status} />
                   </TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    <span className="text-sm text-muted-foreground">
-                      {exam.sessionCount} session{exam.sessionCount === 1 ? "" : "s"}
-                      {exam.participantCount > 0 && (
-                        <> · {exam.participantCount} students</>
-                      )}
+                  <TableCell className="hidden lg:table-cell">
+                    <span className={cn("text-sm", step === "done" || step === "cancelled" ? "text-muted-foreground" : "text-foreground")}>
+                      {NEXT_STEP_LABELS[step]}
                     </span>
                   </TableCell>
                   <TableCell className="text-right">
@@ -483,7 +536,7 @@ export function ExamsClient() {
                         asChild
                         aria-label={`View ${exam.title}`}
                       >
-                        <Link href={`/exams/${exam.id}?origin=/exams`}>
+                        <Link href={`/exams/${exam.id}${fromLink}`}>
                           <Eye className="h-4 w-4" />
                         </Link>
                       </Button>
@@ -503,7 +556,7 @@ export function ExamsClient() {
                             startDate: exam.startDate,
                             endDate: exam.endDate,
                             totalMarks: exam.totalMarks,
-                            passingMarks: exam.passingMarks,
+                            passPercent: exam.passPercent,
                             gradeBands: exam.gradeBands,
                           });
                           setFormOpen(true);
@@ -528,7 +581,8 @@ export function ExamsClient() {
                     </div>
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
             </TableBody>
             </Table>
           </div>

@@ -28,9 +28,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  ResponsiveDialog,
-} from "@/components/responsive-dialog";
+import { ResponsiveDialog } from "@/components/responsive-dialog";
 import {
   Award,
   CheckCircle2,
@@ -90,6 +88,16 @@ function isWithheld(result: ExamResultRow): boolean {
 }
 
 /**
+ * "obtained / total" when the snapshot has a denominator; older rows (or an
+ * all-absent exam) fall back to the obtained value alone.
+ */
+function obtainedLabel(result: ExamResultRow): string {
+  return result.totalMarks === "0.00"
+    ? result.obtained
+    : `${result.obtained} / ${result.totalMarks}`;
+}
+
+/**
  * The Results tab (plan §11.3): the publication transaction trigger with
  * missing-marks reporting, then the published list with per-student
  * authorized corrections.
@@ -101,6 +109,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
 
   const publishing = publishResults.isPending;
   const [missingCount, setMissingCount] = useState<number | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<CorrectionTarget | null>(
     null
   );
@@ -113,6 +122,9 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
     !published &&
     (exam.status === "ongoing" || exam.status === "completed") &&
     sessions.length > 0;
+  const marksReady =
+    exam.requiredMarkEntries > 0 &&
+    exam.recordedMarkEntries >= exam.requiredMarkEntries;
 
   const handlePublish = async () => {
     setMissingCount(null);
@@ -121,6 +133,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
       // awaits the refetch, so the table (and the published header) update
       // before this resolves — no manual reload needed.
       const data = await publishResults.mutateAsync();
+      setPublishOpen(false);
       toast.success(
         `Results published for ${data.published} student${
           data.published === 1 ? "" : "s"
@@ -198,7 +211,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
         {!published && (
           <Button
             className="ml-auto"
-            onClick={handlePublish}
+            onClick={() => setPublishOpen(true)}
             disabled={!canPublish || publishing}
           >
             {publishing ? (
@@ -285,11 +298,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                       <dt className="text-muted-foreground">Obtained</dt>
-                      <dd>
-                        {withheld
-                          ? "—"
-                          : `${result.obtained} / ${result.totalSessions} papers`}
-                      </dd>
+                      <dd>{withheld ? "—" : obtainedLabel(result)}</dd>
                       <dt className="text-muted-foreground">Percent</dt>
                       <dd>{withheld ? "—" : `${result.percent}%`}</dd>
                       <dt className="text-muted-foreground">Grade</dt>
@@ -347,7 +356,7 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
                         {withheld ? (
                           <span className="text-muted-foreground">—</span>
                         ) : (
-                          `${result.obtained} / ${result.totalSessions} papers`
+                          obtainedLabel(result)
                         )}
                       </TableCell>
                       <TableCell>
@@ -392,6 +401,96 @@ export function ExamResultsTab({ exam }: { exam: ExamDetail }) {
           </>
         )}
       </CardContent>
+
+      {/* Final confirmation: a short readiness checklist before the results
+          become permanent. */}
+      {publishOpen && (
+        <ResponsiveDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPublishOpen(false);
+          }}
+          title="Publish results?"
+          description="Publishing finalises the exam and locks marks. Later changes go through audited corrections."
+          footer={
+            <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+              <Button
+                variant="outline"
+                onClick={() => setPublishOpen(false)}
+                disabled={publishing}
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handlePublish}
+                disabled={publishing || !marksReady}
+              >
+                {publishing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+                Publish results
+              </Button>
+            </div>
+          }
+        >
+          <ul className="flex flex-col gap-3 text-sm">
+            {[
+              {
+                label: "Exam is under way",
+                ok: exam.status === "ongoing" || exam.status === "completed",
+                detail:
+                  exam.status === "ongoing" || exam.status === "completed"
+                    ? exam.status === "ongoing"
+                      ? "Ongoing"
+                      : "Completed"
+                    : "Start the exam first",
+              },
+              {
+                label: `${sessions.length} paper${sessions.length === 1 ? "" : "s"}`,
+                ok: sessions.length > 0,
+                detail: sessions.length > 0 ? "Scheduled" : "Add at least one paper",
+              },
+              {
+                label: `${exam.includedCount} student${exam.includedCount === 1 ? "" : "s"}`,
+                ok: exam.includedCount > 0,
+                detail:
+                  exam.includedCount > 0 ? "On the roster" : "Add participants",
+              },
+              {
+                label: "Marks complete",
+                ok: marksReady,
+                detail: `${exam.recordedMarkEntries}/${exam.requiredMarkEntries} entries`,
+              },
+              {
+                label: `Pass mark ≥ ${exam.passPercent}%`,
+                ok: true,
+                detail: `Overall across scored papers · ${exam.totalMarks} per paper`,
+              },
+            ].map((item) => (
+              <li key={item.label} className="flex items-start gap-2">
+                {item.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                ) : (
+                  <ShieldBan className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                )}
+                <div className="min-w-0">
+                  <p className="font-medium">{item.label}</p>
+                  <p className="text-xs text-muted-foreground">{item.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {!marksReady && (
+            <p className="mt-4 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm">
+              Enter the remaining {exam.requiredMarkEntries - exam.recordedMarkEntries}{" "}
+              mark {exam.requiredMarkEntries - exam.recordedMarkEntries === 1 ? "entry" : "entries"} in
+              the Marks tab before publishing.
+            </p>
+          )}
+        </ResponsiveDialog>
+      )}
 
       {/* Mounted only while a correction target exists — draft state resets
           naturally on close (no setState-in-effect). */}

@@ -23,7 +23,7 @@ const bands = [
 const maxMarks = { p1: 50, p2: 50, p3: 50 };
 const base = {
   maxMarksBySession: maxMarks,
-  examPassingMarks: 90,
+  examPassPercent: 60,
   gradeBands: bands,
   totalSessions: 3,
 };
@@ -44,11 +44,21 @@ describe("effectiveMaxMarks", () => {
 });
 
 describe("selectGrade", () => {
-  it("picks the first band whose minPercent is reached", () => {
+  it("picks the highest band whose minPercent is reached", () => {
     expect(selectGrade("95.00", bands)).toBe("A");
     expect(selectGrade("80.00", bands)).toBe("B");
     expect(selectGrade("79.99", bands)).toBe("C");
     expect(selectGrade("59.99", bands)).toBeNull();
+  });
+
+  it("sorts bands regardless of entry order", () => {
+    const unsorted = [
+      { label: "C", minPercent: 60 },
+      { label: "A", minPercent: 90 },
+      { label: "B", minPercent: 80 },
+    ];
+    expect(selectGrade("85.00", unsorted)).toBe("B");
+    expect(selectGrade("95.00", unsorted)).toBe("A");
   });
 
   it("returns null when the exam has no bands", () => {
@@ -69,9 +79,11 @@ describe("computeExamResult", () => {
       ],
     });
     expect(result.obtained).toBe("135.00");
+    expect(result.totalMarks).toBe("150.00");
     expect(result.percent).toBe("90.00");
     expect(result.grade).toBe("A");
     expect(result.passed).toBe(true);
+    expect(result.scoredSessions).toBe(3);
     expect(result.absentSessions).toBe(0);
     expect(result.withheld).toBe(false);
   });
@@ -87,11 +99,13 @@ describe("computeExamResult", () => {
       ],
     });
     // 45/50 = 90% — the absent and exempt papers contribute nothing to the
-    // denominator, but the pass rule compares the aggregate obtained total
-    // against the exam's passingMarks (§11.2), so 45 < 90 still fails.
+    // denominator, and the pass rule compares that overall percentage against
+    // examPassPercent, so the single scored paper passes.
     expect(result.obtained).toBe("45.00");
+    expect(result.totalMarks).toBe("50.00");
     expect(result.percent).toBe("90.00");
-    expect(result.passed).toBe(false);
+    expect(result.passed).toBe(true);
+    expect(result.scoredSessions).toBe(1);
     expect(result.absentSessions).toBe(1);
   });
 
@@ -113,7 +127,7 @@ describe("computeExamResult", () => {
     expect(result.absentSessions).toBe(2);
   });
 
-  it("passes at the inclusive boundary (obtained == passingMarks)", () => {
+  it("passes at the inclusive percentage boundary", () => {
     const result = computeExamResult({
       ...base,
       studentId: "s4",
@@ -124,8 +138,8 @@ describe("computeExamResult", () => {
       ],
     });
     expect(result.obtained).toBe("90.00");
-    expect(result.passed).toBe(true);
     expect(result.percent).toBe("60.00");
+    expect(result.passed).toBe(true);
     expect(result.grade).toBe("C");
   });
 

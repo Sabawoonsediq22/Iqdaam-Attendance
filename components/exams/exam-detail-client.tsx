@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,20 +11,21 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   AlertTriangle,
   ArrowLeft,
   CalendarCheck,
-  CalendarDays,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Play,
-  Timer,
   Trash2,
   UserCheck,
   XCircle,
@@ -32,7 +33,7 @@ import {
 import OfflineIndicator from "@/components/OfflineIndicator";
 import { Loader } from "@/components/loader";
 import { EmptyState } from "@/components/empty-state";
-import { DetailRow } from "@/components/detail-row";
+
 import DeleteConfirmationModal from "@/components/DeleteConfirmationModal";
 import { ExamFormDialog } from "@/components/exams/exam-form-dialog";
 import { ExamCancelDialog } from "@/components/exams/exam-cancel-dialog";
@@ -46,23 +47,19 @@ import {
   useInvalidateExamData,
   type ExamDetail,
 } from "@/hooks/use-exams";
+import { backLabelFor, resolveBackHref } from "@/hooks/use-origin";
 import { formatIsoDate } from "@/lib/dates";
+import { sortGradeBands } from "@/lib/exams/marks";
+import { examReadiness } from "@/lib/exams/readiness";
+import { cn } from "@/lib/utils";
 import { ApiError, humanizeError } from "@/lib/humanizeError";
 import { toast } from "sonner";
 import type { GradeBand } from "@/lib/schema";
 
-/** One forward lifecycle action (plan §3.3) offered on the exam header. */
-const STATUS_ACTIONS: Record<
-  string,
-  { status: "scheduled" | "ongoing" | "completed"; label: string; icon: typeof Play }[]
-> = {
-  draft: [
-    { status: "scheduled", label: "Move to Scheduled", icon: CalendarCheck },
-    { status: "ongoing", label: "Start Exam", icon: Play },
-  ],
-  scheduled: [{ status: "ongoing", label: "Start Exam", icon: Play }],
-  ongoing: [{ status: "completed", label: "Mark Completed", icon: CheckCircle2 }],
-};
+/** The only manual status move admins need. Scheduling/completion are automatic. */
+function canStartExam(status: string, resultsPublishedAt: string | null) {
+  return !resultsPublishedAt && (status === "draft" || status === "scheduled");
+}
 
 /**
  * Exam detail shell (Phase 1): exam header information, status lifecycle
@@ -73,12 +70,17 @@ const STATUS_ACTIONS: Record<
 export function ExamDetailClient() {
   const params = useParams<{ id: string }>();
   const examId = params.id;
+  const searchParams = useSearchParams();
+  const backHref = resolveBackHref(searchParams, "/exams");
+  const backLabel = backLabelFor(searchParams, "Back to Examinations");
 
   const [formOpen, setFormOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [tab, setTab] = useState("sessions");
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const { data: exam, isLoading, error } = useExamDetail(examId ?? null);
   const invalidateExamData = useInvalidateExamData();
@@ -135,9 +137,9 @@ export function ExamDetailClient() {
     return (
       <div data-testid="exam-detail-error">
         <Button variant="ghost" size="sm" asChild className="mb-4">
-          <Link href="/exams">
+          <Link href={backHref}>
             <ArrowLeft className="h-4 w-4" />
-            Back to Examinations
+            {backLabel}
           </Link>
         </Button>
         <EmptyState
@@ -151,104 +153,251 @@ export function ExamDetailClient() {
     );
   }
 
-  const gradeBands = (exam.gradeBands as GradeBand[] | null) ?? [];
+  const gradeBands = sortGradeBands(
+    (exam.gradeBands as GradeBand[] | null) ?? []
+  );
   const canDelete = exam.status === "draft" && exam.sessionCount === 0;
   const canCancel =
     exam.status !== "cancelled" && exam.status !== "completed" && !exam.resultsPublishedAt;
-  const statusActions = STATUS_ACTIONS[exam.status] ?? [];
-  const PrimaryStatusIcon = statusActions[0]?.icon;
+  const showStartAction = canStartExam(exam.status, exam.resultsPublishedAt);
+
+  // Readiness is derived from server counts, so the header always tells the
+  // admin the one next thing to do instead of making them infer it from tabs.
+  const activeSessions = exam.activeSessionCount;
+  const remainingPlacements = Math.max(
+    0,
+    activeSessions - exam.placedCount
+  );
+  const { stages, firstPending, step } = examReadiness({
+    status: exam.status,
+    resultsPublished: Boolean(exam.resultsPublishedAt),
+    activeSessionCount: exam.activeSessionCount,
+    placedCount: exam.placedCount,
+    participantCount: exam.includedCount,
+    requiredMarkEntries: exam.requiredMarkEntries,
+    recordedMarkEntries: exam.recordedMarkEntries,
+  });
+
+  const goToTab = (value: string) => {
+    setTab(value);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("exam-tabs")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+    );
+  };
+
+  let nextAction:
+    | { label: string; icon: typeof Play; run: () => void }
+    | null = null;
+  switch (step) {
+    case "start":
+      nextAction = {
+        label: "Start Exam",
+        icon: Play,
+        run: () => void handleAdvanceStatus("ongoing", "Start Exam"),
+      };
+      break;
+    case "papers":
+      nextAction = {
+        label: "Add papers",
+        icon: ClipboardList,
+        run: () => goToTab("sessions"),
+      };
+      break;
+    case "participants":
+      nextAction = {
+        label: "Add participants",
+        icon: UserCheck,
+        run: () => goToTab("participants"),
+      };
+      break;
+    case "timetable":
+      nextAction = {
+        label: `Place ${remainingPlacements} paper${remainingPlacements === 1 ? "" : "s"}`,
+        icon: CalendarCheck,
+        run: () => goToTab("sessions"),
+      };
+      break;
+    case "marks": {
+      const missing = Math.max(
+        0,
+        exam.requiredMarkEntries - exam.recordedMarkEntries
+      );
+      nextAction = {
+        label: `${missing} mark ${missing === 1 ? "entry" : "entries"} left`,
+        icon: Pencil,
+        run: () => goToTab("marks"),
+      };
+      break;
+    }
+    case "publish":
+      nextAction = {
+        label: "Publish results",
+        icon: CheckCircle2,
+        run: () => goToTab("results"),
+      };
+      break;
+    default:
+      nextAction = null;
+  }
 
   return (
     <div className="flex flex-col gap-4" data-testid="exam-detail-page">
       <OfflineIndicator />
 
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-2">
-          <Button variant="ghost" size="sm" asChild className="-ml-2">
-            <Link href="/exams">
-              <ArrowLeft className="h-4 w-4" />
-              Back to Examinations
-            </Link>
-          </Button>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold tracking-tight">
-              {exam.title}
-            </h2>
-            <ExamStatusBadge status={exam.status} />
-            <Badge variant="outline">{exam.examType}</Badge>
-            {exam.program && <Badge variant="secondary">{exam.program}</Badge>}
-            {exam.term && <Badge variant="secondary">{exam.term}</Badge>}
+      <div className="flex flex-col gap-3">
+        <Button variant="ghost" size="sm" asChild className="-ml-2 w-fit">
+          <Link href={backHref}>
+            <ArrowLeft className="h-4 w-4" />
+            {backLabel}
+          </Link>
+        </Button>
+
+        <div className="rounded-xl border bg-card p-4 sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+                  {exam.title}
+                </h1>
+                <ExamStatusBadge status={exam.status} />
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {[
+                  exam.examType,
+                  exam.program,
+                  exam.term,
+                  `${formatIsoDate(exam.startDate)} → ${formatIsoDate(exam.endDate)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {nextAction && (
+                <p className="text-sm">
+                  <span className="text-muted-foreground">Next step: </span>
+                  <span className="font-medium text-foreground">
+                    {nextAction.label}
+                  </span>
+                </p>
+              )}
+            </div>
+
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+              {nextAction && (
+                <Button
+                  className="flex-1 sm:flex-none"
+                  onClick={nextAction.run}
+                  disabled={advancing}
+                  data-testid="button-exam-next"
+                >
+                  {advancing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <nextAction.icon className="h-4 w-4" />
+                  )}
+                  {nextAction.label}
+                </Button>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="More exam actions"
+                    title="More exam actions"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  {showStartAction && (
+                    <DropdownMenuItem
+                      disabled={advancing}
+                      onClick={() => handleAdvanceStatus("ongoing", "Start Exam")}
+                    >
+                      <Play className="h-4 w-4" />
+                      Start exam
+                    </DropdownMenuItem>
+                  )}
+                  {showStartAction && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    disabled={exam.status === "cancelled"}
+                    onClick={() => setFormOpen(true)}
+                    data-testid="button-edit-exam"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    Edit exam
+                  </DropdownMenuItem>
+                  {canCancel && (
+                    <DropdownMenuItem onClick={() => setCancelOpen(true)}>
+                      <XCircle className="h-4 w-4" />
+                      Cancel exam
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onClick={() => setDeleteOpen(true)}
+                        data-testid="button-delete-exam"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Delete exam
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
         </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
-          {statusActions.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  disabled={advancing}
-                  className="w-full justify-between sm:w-auto sm:justify-start"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {advancing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      PrimaryStatusIcon && <PrimaryStatusIcon className="h-4 w-4" />
-                    )}
-                    {statusActions[0].label}
-                  </span>
-                  <ChevronDown className="h-4 w-4 opacity-50 sm:hidden" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {statusActions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.status}
-                    onClick={() =>
-                      handleAdvanceStatus(action.status, action.label)
-                    }
-                  >
-                    <action.icon className="h-4 w-4" />
-                    {action.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <Button
-            variant="outline"
-            className="w-full sm:w-auto"
-            onClick={() => setFormOpen(true)}
-            disabled={exam.status === "cancelled"}
-            data-testid="button-edit-exam"
-          >
-            <Pencil className="h-4 w-4" />
-            Edit
-          </Button>
-          {canCancel && (
-            <Button
-              variant="outline"
-              className="w-full sm:w-auto"
-              onClick={() => setCancelOpen(true)}
-            >
-              <XCircle className="h-4 w-4" />
-              Cancel Exam
-            </Button>
-          )}
-          {canDelete && (
-            <Button
-              variant="destructive"
-              className="w-full sm:w-auto"
-              onClick={() => setDeleteOpen(true)}
-              data-testid="button-delete-exam"
-            >
-              <Trash2 className="h-4 w-4" />
-              Delete
-            </Button>
-          )}
-        </div>
       </div>
+
+      {/* Readiness */}
+      {stages.length > 0 && (
+        <div className="rounded-xl border bg-card px-4 py-3">
+          <div className="grid gap-3 sm:grid-cols-4">
+            {stages.map((stage, index) => {
+              const isCurrent = stage.key === firstPending?.key;
+              return (
+                <div key={stage.key} className="flex items-start gap-2.5">
+                  <span
+                    className={cn(
+                      "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium",
+                      stage.done
+                        ? "bg-success/15 text-success"
+                        : isCurrent
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    {stage.done ? <Check className="h-3 w-3" /> : index + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        "text-sm leading-5",
+                        isCurrent
+                          ? "font-medium text-foreground"
+                          : stage.done
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                      )}
+                    >
+                      {stage.label}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {stage.detail}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {exam.cancelReason && (
         <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm">
@@ -260,85 +409,106 @@ export function ExamDetailClient() {
         </div>
       )}
 
-      {/* Exam information */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Exam Information</CardTitle>
+        <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 pb-3">
+          <div className="space-y-1">
+            <CardTitle className="text-base">Exam summary</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              The key setup details, kept out of the way.
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setDetailsOpen((open) => !open)}
+            aria-expanded={detailsOpen}
+            aria-controls="exam-summary-details"
+          >
+            {detailsOpen ? "Hide details" : "Show details"}
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 transition-transform",
+                detailsOpen && "rotate-180"
+              )}
+            />
+          </Button>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <DetailRow
-            icon={CalendarDays}
-            label="Examination Window"
-          >
-            {`${formatIsoDate(exam.startDate)} → ${formatIsoDate(exam.endDate)}`}
-          </DetailRow>
-          <DetailRow
-            icon={ClipboardList}
-            label="Marks"
-          >
-            {`Pass ${exam.passingMarks} / ${exam.totalMarks} per paper`}
-          </DetailRow>
-          <DetailRow
-            icon={UserCheck}
-            label="Participants"
-          >
-            {exam.includedCount > 0
-              ? `${exam.includedCount} student${exam.includedCount === 1 ? "" : "s"}`
-              : "No roster yet"}
-          </DetailRow>
-          <DetailRow
-            icon={Timer}
-            label="Sessions"
-          >
-            {`${exam.sessionCount} session${exam.sessionCount === 1 ? "" : "s"}`}
-          </DetailRow>
-          {exam.resultsPublishedAt && (
-            <DetailRow
-              icon={UserCheck}
-              label="Results Published"
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Window</p>
+              <p className="text-sm">
+                {formatIsoDate(exam.startDate)} → {formatIsoDate(exam.endDate)}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Pass rule</p>
+              <p className="text-sm">
+                Pass ≥ {exam.passPercent}% overall · {exam.totalMarks} per paper
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">People</p>
+              <p className="text-sm">
+                {exam.includedCount} student{exam.includedCount === 1 ? "" : "s"} ·{" "}
+                {exam.sessionCount} session{exam.sessionCount === 1 ? "" : "s"}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Results</p>
+              <p className="text-sm">
+                {exam.resultsPublishedAt
+                  ? `Published ${formatIsoDate(exam.resultsPublishedAt.split("T")[0])}`
+                  : "Not published"}
+              </p>
+            </div>
+          </div>
+
+          {detailsOpen && (
+            <div
+              id="exam-summary-details"
+              className="grid gap-4 border-t pt-4 sm:grid-cols-2"
             >
-              {`Yes · ${formatIsoDate(exam.resultsPublishedAt.split("T")[0])}`}
-            </DetailRow>
+              <div className="space-y-1 sm:col-span-2">
+                <p className="text-xs font-medium text-muted-foreground">Description</p>
+                <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                  {exam.description || "No description."}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Created by</p>
+                <p className="text-sm">
+                  {exam.createdByName} · {formatIsoDate(exam.createdAt.split("T")[0])}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Grade bands</p>
+                {gradeBands.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {gradeBands.map((band, index) => (
+                      <Badge key={index} variant="secondary">
+                        {band.label} ≥ {band.minPercent}%
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Pass / fail only.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
-          <DetailRow
-            icon={UserCheck}
-            label="Created By"
-          >
-            {`${exam.createdByName} · ${formatIsoDate(exam.createdAt.split("T")[0])}`}
-          </DetailRow>
         </CardContent>
       </Card>
 
-      {exam.description && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Description</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-              {exam.description}
-            </p>
-          </CardContent>
-        </Card>
-      )}
-
-      {gradeBands.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Grade Bands</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            {gradeBands.map((band, index) => (
-              <Badge key={index} variant="secondary">
-                {band.label} ≥ {band.minPercent}%
-              </Badge>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
       {/* Sessions, participants, marks, and results tabs */}
-      <Tabs defaultValue="sessions">
+      <Tabs
+        id="exam-tabs"
+        value={tab}
+        onValueChange={setTab}
+        className="scroll-mt-4"
+      >
         <TabsList className="grid h-auto w-full grid-cols-4 sm:inline-flex sm:h-10 sm:w-auto">
           <TabsTrigger value="sessions" className="h-auto min-w-0 px-1 py-2 text-xs sm:px-3 sm:py-1.5 sm:text-sm">
             Sessions

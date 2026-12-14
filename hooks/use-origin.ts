@@ -21,6 +21,7 @@ const ORIGIN_LABELS: Record<string, string> = {
   "/teachers": "Teachers",
   "/classes": "Classes",
   "/attendance": "Attendance",
+  "/exams": "Examinations",
   "/fees": "Fees",
   "/programs": "Programs",
   "/reports": "Reports",

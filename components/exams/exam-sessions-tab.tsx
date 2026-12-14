@@ -152,11 +152,9 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
                       variant={
                         session.status === "scheduled"
                           ? "info"
-                          : session.status === "completed"
-                            ? "success"
-                            : session.status === "cancelled"
-                              ? "danger"
-                              : "secondary"
+                          : session.status === "cancelled"
+                            ? "danger"
+                            : "secondary"
                       }
                     >
                       {session.status.charAt(0).toUpperCase() +
@@ -293,11 +291,9 @@ export function ExamSessionsTab({ exam }: { exam: ExamDetail }) {
                         variant={
                           session.status === "scheduled"
                             ? "info"
-                            : session.status === "completed"
-                              ? "success"
-                              : session.status === "cancelled"
-                                ? "danger"
-                                : "secondary"
+                            : session.status === "cancelled"
+                              ? "danger"
+                              : "secondary"
                         }
                       >
                         {session.status.charAt(0).toUpperCase() +
