@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStudentNotifications } from "@/lib/student-notifications";
 import { getRequestStudent } from "@/lib/student-auth";
+import { getStudentNotifications } from "@/lib/bff/student-notifications";
 
-/** GET /api/student/notifications — alerts derived from the student's records. */
+/** GET /api/student/notifications - alerts derived from the student's records. */
 export async function GET(request: NextRequest) {
   try {
     const student = await getRequestStudent(request);

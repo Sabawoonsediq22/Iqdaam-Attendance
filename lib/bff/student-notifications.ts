@@ -1,3 +1,5 @@
+import "server-only";
+
 import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
@@ -10,25 +12,6 @@ import {
   fees,
   studentClasses,
 } from "@/lib/schema";
-
-export type StudentNotificationTarget =
-  | "fees"
-  | "exams"
-  | "result"
-  | "attendance"
-  | "enrollment";
-
-export type StudentNotificationType = "info" | "success" | "warning";
-
-export type StudentNotification = {
-  id: string;
-  title: string;
-  body: string;
-  type: StudentNotificationType;
-  createdAt: string;
-  target: StudentNotificationTarget;
-  targetId: string | null;
-};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -62,9 +45,28 @@ function formatShortDate(iso: string): string {
   });
 }
 
+export type StudentNotificationTarget =
+  | "fees"
+  | "exams"
+  | "result"
+  | "attendance"
+  | "enrollment";
+
+export type StudentNotificationType = "info" | "success" | "warning";
+
+export type StudentNotification = {
+  id: string;
+  title: string;
+  body: string;
+  type: StudentNotificationType;
+  createdAt: string;
+  target: StudentNotificationTarget;
+  targetId: string | null;
+};
+
 /**
- * Builds the student's notification feed from their own records. Nothing is
- * persisted: these are derived alerts, so read state is owned by the client.
+ * Mobile/student BFF: derives the student's notification feed from their own
+ * records. Read state is client-owned; nothing is persisted.
  */
 export async function getStudentNotifications(
   studentId: string
@@ -76,85 +78,80 @@ export async function getStudentNotifications(
 
   const [feeRows, resultRows, examRows, attendanceRows, enrollmentRows] =
     await Promise.all([
-    db
-      .select({
-        id: fees.id,
-        className: classes.name,
-        unpaid: fees.feeUnpaid,
-        billed: fees.feeToBePaid,
-        paid: fees.feePaid,
-        discount: fees.discount,
-        createdAt: fees.createdAt,
-      })
-      .from(fees)
-      .innerJoin(classes, eq(fees.classId, classes.id))
-      .where(eq(fees.studentId, studentId))
-      .orderBy(desc(fees.createdAt))
-      .limit(20),
-    db
-      .select({
-        examId: exams.id,
-        title: exams.title,
-        percent: examResults.percent,
-        passed: examResults.passed,
-        publishedAt: examResults.publishedAt,
-      })
-      .from(examResults)
-      .innerJoin(exams, eq(examResults.examId, exams.id))
-      .where(eq(examResults.studentId, studentId))
-      .orderBy(desc(examResults.publishedAt))
-      .limit(3),
-    db
-      .select({
-        id: exams.id,
-        title: exams.title,
-        examType: examTypes.name,
-        startDate: exams.startDate,
-      })
-      .from(examParticipants)
-      .innerJoin(exams, eq(examParticipants.examId, exams.id))
-      .innerJoin(examTypes, eq(exams.examTypeId, examTypes.id))
-      .where(
-        and(
-          eq(examParticipants.studentId, studentId),
-          eq(examParticipants.status, "included"),
-          eq(exams.status, "scheduled"),
-          gte(exams.startDate, today),
-          lte(exams.startDate, inTwoWeeks)
+      db
+        .select({
+          id: fees.id,
+          className: classes.name,
+          unpaid: fees.feeUnpaid,
+          billed: fees.feeToBePaid,
+          paid: fees.feePaid,
+          discount: fees.discount,
+          createdAt: fees.createdAt,
+        })
+        .from(fees)
+        .innerJoin(classes, eq(fees.classId, classes.id))
+        .where(eq(fees.studentId, studentId))
+        .orderBy(desc(fees.createdAt))
+        .limit(20),
+      db
+        .select({
+          examId: exams.id,
+          title: exams.title,
+          percent: examResults.percent,
+          passed: examResults.passed,
+          publishedAt: examResults.publishedAt,
+        })
+        .from(examResults)
+        .innerJoin(exams, eq(examResults.examId, exams.id))
+        .where(eq(examResults.studentId, studentId))
+        .orderBy(desc(examResults.publishedAt))
+        .limit(3),
+      db
+        .select({
+          id: exams.id,
+          title: exams.title,
+          examType: examTypes.name,
+          startDate: exams.startDate,
+        })
+        .from(examParticipants)
+        .innerJoin(exams, eq(examParticipants.examId, exams.id))
+        .innerJoin(examTypes, eq(exams.examTypeId, examTypes.id))
+        .where(
+          and(
+            eq(examParticipants.studentId, studentId),
+            eq(examParticipants.status, "included"),
+            eq(exams.status, "scheduled"),
+            gte(exams.startDate, today),
+            lte(exams.startDate, inTwoWeeks)
+          )
         )
-      )
-      .orderBy(exams.startDate)
-      .limit(3),
-    db
-      .select({ status: attendance.status, date: attendance.date })
-      .from(attendance)
-      .where(
-        and(
-          eq(attendance.studentId, studentId),
-          gte(attendance.date, thirtyDaysAgo)
-        )
-      ),
-    db
-      .select({
-        classId: studentClasses.classId,
-        className: classes.name,
-        enrolledAt: studentClasses.enrolledAt,
-      })
-      .from(studentClasses)
-      .innerJoin(classes, eq(studentClasses.classId, classes.id))
-      .where(eq(studentClasses.studentId, studentId))
-      .orderBy(desc(studentClasses.enrolledAt))
-      .limit(3),
-  ]);
+        .orderBy(exams.startDate)
+        .limit(3),
+      db
+        .select({ status: attendance.status, date: attendance.date })
+        .from(attendance)
+        .where(
+          and(eq(attendance.studentId, studentId), gte(attendance.date, thirtyDaysAgo))
+        ),
+      db
+        .select({
+          classId: studentClasses.classId,
+          className: classes.name,
+          enrolledAt: studentClasses.enrolledAt,
+        })
+        .from(studentClasses)
+        .innerJoin(classes, eq(studentClasses.classId, classes.id))
+        .where(eq(studentClasses.studentId, studentId))
+        .orderBy(desc(studentClasses.enrolledAt))
+        .limit(3),
+    ]);
 
   const notifications: StudentNotification[] = [];
 
   for (const row of feeRows.slice(0, 3)) {
     const outstanding =
       row.unpaid === null
-        ? asDecimal(row.billed) -
-          asDecimal(row.paid) -
-          asDecimal(row.discount)
+        ? asDecimal(row.billed) - asDecimal(row.paid) - asDecimal(row.discount)
         : asDecimal(row.unpaid);
 
     if (outstanding > 0) {
@@ -175,7 +172,7 @@ export async function getStudentNotifications(
     notifications.push({
       id: `result:${row.examId}`,
       title: "Result published",
-      body: `${row.title} · ${formatAmount(row.percent)}% — ${
+      body: `${row.title} - ${formatAmount(row.percent)}% - ${
         row.passed ? "passed" : "not passed"
       }.`,
       type: row.passed ? "success" : "info",
@@ -189,9 +186,7 @@ export async function getStudentNotifications(
     notifications.push({
       id: `exam:${row.id}`,
       title: "Exam coming up",
-      body: `${row.title} (${row.examType}) starts ${formatShortDate(
-        row.startDate
-      )}.`,
+      body: `${row.title} (${row.examType}) starts ${formatShortDate(row.startDate)}.`,
       type: "info",
       createdAt: `${row.startDate}T00:00:00.000Z`,
       target: "exams",
@@ -221,9 +216,7 @@ export async function getStudentNotifications(
     notifications.push({
       id: `attendance:${studentId}:${thirtyDaysAgo}`,
       title: "Attendance update",
-      body: `${absences.length} absence${
-        absences.length === 1 ? "" : "s"
-      } recorded in the last 30 days.`,
+      body: `${absences.length} absence${absences.length === 1 ? "" : "s"} recorded in the last 30 days.`,
       type: "warning",
       createdAt: `${latestDate}T00:00:00.000Z`,
       target: "attendance",
