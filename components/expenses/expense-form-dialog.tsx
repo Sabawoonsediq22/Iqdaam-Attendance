@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { ExpenseAttachmentUploader } from "@/components/expenses/expense-attachment-uploader";
 import { CategoryManagerDialog } from "@/components/expenses/category-manager-dialog";
@@ -321,21 +322,15 @@ export function ExpenseFormDialog({
                     render={({ field }) => (
                       <FormItem className="flex-1">
                         <FormControl>
-                          <Select
-                            value={field.value || ""}
+                          <SearchableSelect
+                            value={field.value || undefined}
                             onValueChange={field.onChange}
-                          >
-                            <SelectTrigger className="w-full">
-                              <SelectValue placeholder="Select category" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {categoryOptions.map((category) => (
-                                <SelectItem key={category.id} value={category.id}>
-                                  {category.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            options={categoryOptions.map((category) => ({ value: category.id, label: category.name }))}
+                            placeholder="Select category"
+                            searchPlaceholder="Search categories..."
+                            emptyText="No category found."
+                            ariaLabel="Category"
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

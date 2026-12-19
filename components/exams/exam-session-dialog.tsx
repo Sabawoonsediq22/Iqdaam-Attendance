@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ResponsiveDialog } from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/searchable-select";
 import {
   Form,
   FormControl,
@@ -305,31 +306,27 @@ export function ExamSessionDialog({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Room (optional)</FormLabel>
-                  <FormControl>
-                    <Select
+                                    <FormControl>
+                    <SearchableSelect
                       value={field.value === undefined ? undefined : field.value || "none"}
                       onValueChange={(value) =>
                         field.onChange(value === "none" ? "" : value)
                       }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Assign later / no room" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">No room yet</SelectItem>
-                        {rooms
-                          .filter(
-                            (room) =>
-                              room.isActive || room.id === session?.roomId
-                          )
-                          .map((room) => (
-                            <SelectItem key={room.id} value={room.id}>
-                              {room.name} · {room.capacity} seats
-                              {!room.isActive ? " (inactive)" : ""}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                      options={[
+                        { value: "none", label: "No invigilator yet" },
+                        ...teachers
+                          .filter((teacher) => teacher.isActive || teacher.id === session?.invigilatorId)
+                          .map((teacher) => ({
+                            value: teacher.id,
+                            label: `${teacher.name}${!teacher.isActive ? " (inactive)" : ""}`,
+                            keywords: teacher.name,
+                          })),
+                      ]}
+                      placeholder="Assign later / no invigilator"
+                      searchPlaceholder="Search teachers..."
+                      emptyText="No teacher found."
+                      ariaLabel="Invigilator"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -342,31 +339,26 @@ export function ExamSessionDialog({
                 <FormItem>
                   <FormLabel>Invigilator (optional)</FormLabel>
                   <FormControl>
-                    <Select
+                    <SearchableSelect
                       value={field.value === undefined ? undefined : field.value || "none"}
                       onValueChange={(value) =>
                         field.onChange(value === "none" ? "" : value)
                       }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Assign later / no invigilator" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">No invigilator yet</SelectItem>
-                        {teachers
-                          .filter(
-                            (teacher) =>
-                              teacher.isActive ||
-                              teacher.id === session?.invigilatorId
-                          )
-                          .map((teacher) => (
-                            <SelectItem key={teacher.id} value={teacher.id}>
-                              {teacher.name}
-                              {!teacher.isActive ? " (inactive)" : ""}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                      options={[
+                        { value: "none", label: "No invigilator yet" },
+                        ...teachers
+                          .filter((teacher) => teacher.isActive || teacher.id === session?.invigilatorId)
+                          .map((teacher) => ({
+                            value: teacher.id,
+                            label: `${teacher.name}${!teacher.isActive ? " (inactive)" : ""}`,
+                            keywords: teacher.name,
+                          })),
+                      ]}
+                      placeholder="Assign later / no invigilator"
+                      searchPlaceholder="Search teachers..."
+                      emptyText="No teacher found."
+                      ariaLabel="Invigilator"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -446,3 +438,5 @@ export function ExamSessionDialog({
     </ResponsiveDialog>
   );
 }
+
+

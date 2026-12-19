@@ -14,13 +14,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { ExamSetupDialog } from "@/components/exams/exam-setup-dialog";
 import { useExamTypes } from "@/hooks/use-exam-types";
@@ -220,21 +214,15 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
                     render={({ field }) => (
                       <FormItem className="flex-1">
                         <FormControl>
-                          <Select
-                            value={field.value || ""}
+                          <SearchableSelect
+                            value={field.value || undefined}
                             onValueChange={field.onChange}
-                          >
-                            <SelectTrigger className="w-full">
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {typeOptions.map((type) => (
-                                <SelectItem key={type.id} value={type.id}>
-                                  {type.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                            options={typeOptions.map((type) => ({ value: type.id, label: type.name }))}
+                            placeholder="Select type"
+                            searchPlaceholder="Search types..."
+                            emptyText="No type found."
+                            ariaLabel="Exam type"
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -260,28 +248,20 @@ export function ExamFormDialog({ open, onOpenChange, exam }: ExamFormDialogProps
                   <FormItem>
                     <FormLabel>Program (optional)</FormLabel>
                     <FormControl>
-                      <Select
-                        value={
-                          field.value === undefined
-                            ? undefined
-                            : (field.value ?? "none")
-                        }
+                      <SearchableSelect
+                        value={field.value === undefined ? undefined : (field.value ?? "none")}
                         onValueChange={(value) =>
                           field.onChange(value === "none" ? null : value)
                         }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Select a program" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No program</SelectItem>
-                          {programs.map((program) => (
-                            <SelectItem key={program.id} value={program.id}>
-                              {program.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        options={[
+                          { value: "none", label: "No program" },
+                          ...programs.map((program) => ({ value: program.id, label: program.name })),
+                        ]}
+                        placeholder="Select a program"
+                        searchPlaceholder="Search programs..."
+                        emptyText="No program found."
+                        ariaLabel="Program"
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

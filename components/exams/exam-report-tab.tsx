@@ -9,13 +9,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -24,10 +31,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2 } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import type { ExportTable } from "@/lib/report-export";
 import { humanizeError } from "@/lib/humanizeError";
 import { readJson } from "@/lib/read-json";
+import { cn } from "@/lib/utils";
 
 /** The server's report payload (ExportTable minus the filename). */
 interface ReportTable {
@@ -75,6 +83,8 @@ export function ExamReportTab({
   const exams = examList?.data ?? [];
 
   const [examId, setExamId] = useState<string | null>(null);
+  const [examOpen, setExamOpen] = useState(false);
+  const [examQuery, setExamQuery] = useState("");
 
   const { data: table, isLoading, isError, error } = useQuery<ReportTable>({
     queryKey: ["/api/exams", examId, "reports", "results"],
@@ -88,6 +98,11 @@ export function ExamReportTab({
   });
 
   const examTitle = exams.find((exam) => exam.id === examId)?.title ?? "";
+  const filteredExams = useMemo(() => {
+    const query = examQuery.trim().toLowerCase();
+    if (!query) return exams;
+    return exams.filter((exam) => exam.title.toLowerCase().includes(query));
+  }, [exams, examQuery]);
 
   // Build the smart export (summary + insights) once and hand it to the page
   // header, so Examinations has the same export controls as the other tabs.
@@ -138,23 +153,64 @@ export function ExamReportTab({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="w-64 space-y-1.5">
+        <div className="w-full max-w-sm space-y-1.5">
           <label className="text-sm font-medium">Exam</label>
-          <Select
-            value={examId ?? undefined}
-            onValueChange={(value) => setExamId(value)}
+          <Popover
+            open={examOpen}
+            onOpenChange={(open) => {
+              setExamOpen(open);
+              if (open) setExamQuery("");
+            }}
           >
-            <SelectTrigger aria-label="Exam">
-              <SelectValue placeholder="Select an exam" />
-            </SelectTrigger>
-            <SelectContent>
-              {exams.map((exam) => (
-                <SelectItem key={exam.id} value={exam.id}>
-                  {exam.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                role="combobox"
+                aria-expanded={examOpen}
+                aria-label="Select exam"
+                className="w-full justify-between font-normal"
+              >
+                <span className="truncate">{examTitle || "Select an exam"}</span>
+                <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+              <Command shouldFilter={false} className="rounded-lg">
+                <CommandInput
+                  placeholder="Search exams..."
+                  className="h-11 border-0 shadow-none focus:ring-0"
+                  value={examQuery}
+                  onValueChange={setExamQuery}
+                />
+                <CommandList className="max-h-64">
+                  {filteredExams.length === 0 ? (
+                    <CommandEmpty>No exam found.</CommandEmpty>
+                  ) : null}
+                  <CommandGroup className="p-2">
+                    {filteredExams.map((exam) => (
+                      <CommandItem
+                        key={exam.id}
+                        value={`${exam.id} ${exam.title}`}
+                        onSelect={() => {
+                          setExamId(exam.id);
+                          setExamOpen(false);
+                        }}
+                        className="cursor-pointer rounded-md p-2.5 transition-colors hover:bg-muted/50"
+                      >
+                        <Check
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            examId === exam.id ? "opacity-100" : "opacity-0"
+                          )}
+                        />
+                        <span className="truncate">{exam.title}</span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
         </div>
 
         {!examId ? (

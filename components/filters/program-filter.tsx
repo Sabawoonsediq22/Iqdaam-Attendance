@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { SearchableSelect } from "@/components/searchable-select";
 import { usePrograms } from "@/hooks/use-programs";
 
 interface ProgramFilterProps {
@@ -23,21 +16,19 @@ export function ProgramFilter({ value, onChange }: ProgramFilterProps) {
   const { data: programs = [] } = usePrograms();
 
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-full sm:w-48" aria-label="Filter by program">
-        <SelectValue placeholder="Program" />
-      </SelectTrigger>
-      <SelectContent>
-        <ScrollArea className="h-48">
-          <SelectItem value="all">All Programs</SelectItem>
-          {programs.map((program) => (
-            <SelectItem key={program.id} value={program.id}>
-              {program.name}
-            </SelectItem>
-          ))}
-          <SelectItem value="none">Uncategorized</SelectItem>
-        </ScrollArea>
-      </SelectContent>
-    </Select>
+    <SearchableSelect
+      value={value}
+      onValueChange={onChange}
+      options={[
+        { value: "all", label: "All Programs" },
+        ...programs.map((program) => ({ value: program.id, label: program.name })),
+        { value: "none", label: "Uncategorized" },
+      ]}
+      placeholder="Program"
+      searchPlaceholder="Search programs..."
+      emptyText="No program found."
+      ariaLabel="Filter by program"
+      className="w-full sm:w-48"
+    />
   );
 }

@@ -23,13 +23,6 @@ import { PageHeader } from "@/components/page-header";
 import { StatsCard } from "@/components/stats-card";
 import { EmptyState } from "@/components/empty-state";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -279,6 +272,8 @@ export default function ReportsClient({ students, classes }: Props) {
 
   const [studentOpen, setStudentOpen] = useState(false);
   const [studentQuery, setStudentQuery] = useState("");
+  const [classOpen, setClassOpen] = useState(false);
+  const [classQuery, setClassQuery] = useState("");
 
   // Keep the address bar in sync (shallow, no server round-trip).
   const { from, to } = useMemo(
@@ -363,6 +358,14 @@ export default function ReportsClient({ students, classes }: Props) {
       return haystack.includes(query);
     });
   }, [availableStudents, studentQuery]);
+
+  const filteredClasses = useMemo(() => {
+    const query = classQuery.trim().toLowerCase();
+    if (!query) return classes;
+    return classes.filter((cls) => cls.name.toLowerCase().includes(query));
+  }, [classes, classQuery]);
+
+  const selectedClassData = classes.find((cls) => cls.id === selectedClass);
 
   /* ------------------------------------------------------------------ */
   /* Data                                                               */
@@ -654,27 +657,89 @@ export default function ReportsClient({ students, classes }: Props) {
 
               <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="class-filter">Class</Label>
-                    <Select
-                      value={selectedClass}
-                      onValueChange={(value) => {
-                        setSelectedClass(value);
-                        setSelectedStudent("all");
-                        setStudentQuery("");
+                    <Label>Class</Label>
+                    <Popover
+                      open={classOpen}
+                      onOpenChange={(open) => {
+                        setClassOpen(open);
+                        if (open) setClassQuery("");
                       }}
                     >
-                      <SelectTrigger id="class-filter">
-                        <SelectValue placeholder="All Classes" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60 overflow-y-auto">
-                        <SelectItem value="all">All Classes</SelectItem>
-                        {classes.map((cls) => (
-                          <SelectItem key={cls.id} value={cls.id}>
-                            {cls.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={classOpen}
+                          aria-label="Select class"
+                          className="w-full justify-between font-normal"
+                        >
+                          <span className="truncate">
+                            {selectedClass === "all" || !selectedClassData
+                              ? "All Classes"
+                              : selectedClassData.name}
+                          </span>
+                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                        <Command shouldFilter={false} className="rounded-lg">
+                          <CommandInput
+                            placeholder="Search classes..."
+                            className="h-11 border-0 shadow-none focus:ring-0"
+                            value={classQuery}
+                            onValueChange={setClassQuery}
+                          />
+                          <CommandList className="max-h-64">
+                            {filteredClasses.length === 0 ? (
+                              <CommandEmpty>No class found.</CommandEmpty>
+                            ) : null}
+                            <CommandGroup className="p-2">
+                              {!classQuery.trim() && (
+                                <CommandItem
+                                  value="all-classes"
+                                  onSelect={() => {
+                                    setSelectedClass("all");
+                                    setSelectedStudent("all");
+                                    setStudentQuery("");
+                                    setClassOpen(false);
+                                  }}
+                                  className="cursor-pointer rounded-md p-2.5 transition-colors hover:bg-muted/50"
+                                >
+                                  <Check
+                                    className={cn(
+                                      "h-4 w-4 shrink-0",
+                                      selectedClass === "all" ? "opacity-100" : "opacity-0"
+                                    )}
+                                  />
+                                  <span className="truncate">All Classes</span>
+                                </CommandItem>
+                              )}
+                              {filteredClasses.map((cls) => (
+                                <CommandItem
+                                  key={cls.id}
+                                  value={`${cls.id} ${cls.name}`}
+                                  onSelect={() => {
+                                    setSelectedClass(cls.id);
+                                    setSelectedStudent("all");
+                                    setStudentQuery("");
+                                    setClassOpen(false);
+                                  }}
+                                  className="cursor-pointer rounded-md p-2.5 transition-colors hover:bg-muted/50"
+                                >
+                                  <Check
+                                    className={cn(
+                                      "h-4 w-4 shrink-0",
+                                      selectedClass === cls.id ? "opacity-100" : "opacity-0"
+                                    )}
+                                  />
+                                  <span className="truncate">{cls.name}</span>
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
                   </div>
 
                   <div className="space-y-1.5">

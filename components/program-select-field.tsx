@@ -8,13 +8,7 @@ import {
   FormControl,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 import { usePrograms } from "@/hooks/use-programs";
 import type { InsertClass } from "@/lib/schema";
 
@@ -46,28 +40,23 @@ export function ProgramSelectField({
         <FormItem>
           <FormLabel>Program *</FormLabel>
           <FormControl>
-            <Select
-              value={
-                field.value === undefined ? undefined : (field.value ?? "none")
-              }
+            <SearchableSelect
+              value={field.value === undefined ? undefined : (field.value ?? "none")}
               onValueChange={(value) =>
                 field.onChange(value === "none" ? null : value)
               }
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select a program" />
-              </SelectTrigger>
-              <SelectContent>
-                {allowNone && (
-                  <SelectItem value="none">No program</SelectItem>
-                )}
-                {programs.map((program) => (
-                  <SelectItem key={program.id} value={program.id}>
-                    {program.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={[
+                ...(allowNone ? [{ value: "none", label: "No program" }] : []),
+                ...programs.map((program) => ({
+                  value: program.id,
+                  label: program.name,
+                })),
+              ]}
+              placeholder="Select a program"
+              searchPlaceholder="Search programs..."
+              emptyText="No program found."
+              ariaLabel="Program"
+            />
           </FormControl>
           <FormMessage />
         </FormItem>

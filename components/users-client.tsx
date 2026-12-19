@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -485,19 +486,21 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
           <label htmlFor="link-teacher" className="text-sm font-medium">
             Teacher record
           </label>
-          <Select value={pickedTeacherId} onValueChange={setPickedTeacherId}>
-            <SelectTrigger id="link-teacher" className="w-full">
-              <SelectValue placeholder="Select a teacher" />
-            </SelectTrigger>
-            <SelectContent>
-              {linkableTeachers.map((teacher) => (
-                <SelectItem key={teacher.id} value={teacher.id}>
-                  {teacher.name}
-                  {teacher.email ? ` — ${teacher.email}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            value={pickedTeacherId || undefined}
+            onValueChange={setPickedTeacherId}
+            options={linkableTeachers.map((teacher) => ({
+              value: teacher.id,
+              label: teacher.name + (teacher.email ? ` � ${teacher.email}` : ""),
+              keywords: `${teacher.name} ${teacher.email ?? ""}`,
+            }))}
+            placeholder="Select a teacher"
+            searchPlaceholder="Search teachers..."
+            emptyText="No teacher found."
+            ariaLabel="Teacher record"
+            id="link-teacher"
+            className="w-full"
+          />
           <p className="text-xs text-muted-foreground">
             {linkableTeachers.length === 0
               ? "No free teacher records — create one in the Teachers tab first."
@@ -618,3 +621,4 @@ export default function UsersClient({ showHeader = true }: UsersClientProps) {
     </div>
   );
 }
+

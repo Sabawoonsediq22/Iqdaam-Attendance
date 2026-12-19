@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/searchable-select";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -99,21 +100,15 @@ export function ExamMarksTab({ exam }: { exam: ExamDetail }) {
           </CardDescription>
         </div>
         <div className="ml-auto w-32 sm:w-64">
-          <Select
+          <SearchableSelect
             value={sessionId ?? undefined}
             onValueChange={(value) => setSessionId(value)}
-          >
-            <SelectTrigger aria-label="Session">
-              <SelectValue placeholder="Select a session" />
-            </SelectTrigger>
-            <SelectContent>
-              {sessions.map((session) => (
-                <SelectItem key={session.id} value={session.id}>
-                  {session.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            options={sessions.map((session) => ({ value: session.id, label: session.title }))}
+            placeholder="Select a session"
+            searchPlaceholder="Search sessions..."
+            emptyText="No session found."
+            ariaLabel="Session"
+          />
         </div>
       </CardHeader>
       <CardContent>

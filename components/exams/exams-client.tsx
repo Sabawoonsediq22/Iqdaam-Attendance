@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/searchable-select";
 import {
   Table,
   TableBody,
@@ -241,22 +242,17 @@ export function ExamsClient() {
           placeholder="Search exams..."
         />
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-          <Select
-            value={programId}
-            onValueChange={(value) => updateFilter("programId", value)}
-          >
-            <SelectTrigger className="w-full sm:w-40">
-              <SelectValue placeholder="Program" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All programs</SelectItem>
-              {programs.map((program) => (
-                <SelectItem key={program.id} value={program.id}>
-                  {program.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="w-full sm:w-40">
+            <SearchableSelect
+              value={programId}
+              onValueChange={(value) => updateFilter("programId", value)}
+              options={[{ value: "all", label: "All programs" }, ...programs.map((p) => ({ value: p.id, label: p.name }))]}
+              placeholder="Program"
+              searchPlaceholder="Search programs..."
+              emptyText="No program found."
+              ariaLabel="Program filter"
+            />
+          </div>
           <Select
             value={status}
             onValueChange={(value) => updateFilter("status", value)}
@@ -273,22 +269,17 @@ export function ExamsClient() {
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={examTypeId}
-            onValueChange={(value) => updateFilter("examTypeId", value)}
-          >
-            <SelectTrigger className="w-full sm:w-36">
-              <SelectValue placeholder="Type" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All types</SelectItem>
-              {examTypes.map((type) => (
-                <SelectItem key={type.id} value={type.id}>
-                  {type.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="w-full sm:w-36">
+            <SearchableSelect
+              value={examTypeId}
+              onValueChange={(value) => updateFilter("examTypeId", value)}
+              options={[{ value: "all", label: "All types" }, ...examTypes.map((t) => ({ value: t.id, label: t.name }))]}
+              placeholder="Type"
+              searchPlaceholder="Search types..."
+              emptyText="No type found."
+              ariaLabel="Type filter"
+            />
+          </div>
           <Select value={sortValue} onValueChange={setSortValue}>
             <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-48">
               <SelectValue placeholder="Sort" />
@@ -638,3 +629,4 @@ export function ExamsClient() {
     </div>
   );
 }
+
